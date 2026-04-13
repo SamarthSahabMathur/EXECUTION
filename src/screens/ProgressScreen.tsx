@@ -6,6 +6,7 @@ import {
   View, Text, ScrollView, StyleSheet,
   ActivityIndicator, TouchableOpacity,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { API_URL } from '../api/config';
 
@@ -13,6 +14,7 @@ type DataPoint = { date: string; avgWeight: number; avgReps: number };
 type Summary   = { [exerciseName: string]: DataPoint[] };
 
 export default function ProgressScreen({ navigation }: any) {
+  const insets = useSafeAreaInsets();
   const [data,    setData]    = useState<Summary>({});
   const [total,   setTotal]   = useState(0);
   const [loading, setLoading] = useState(true);
@@ -50,7 +52,7 @@ export default function ProgressScreen({ navigation }: any) {
 
   if (loading) {
     return (
-      <View style={styles.center}>
+      <View style={[styles.center, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <ActivityIndicator size="large" color="#00E5FF" />
       </View>
     );
@@ -58,15 +60,27 @@ export default function ProgressScreen({ navigation }: any) {
 
   return (
     <View style={styles.bg}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
+      <View style={[styles.header, { paddingTop: insets.top + 8, paddingLeft: 8 + insets.left, paddingRight: 8 + insets.right }]}>
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          style={styles.backBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          activeOpacity={0.7}
+        >
           <Text style={styles.backText}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.title}>PROGRESS</Text>
         <View style={{ width: 60 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingBottom: insets.bottom + 24, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         {/* Summary Banner */}
         <View style={styles.summaryCard}>
           <Text style={styles.summaryNum}>{total}</Text>
@@ -125,11 +139,11 @@ export default function ProgressScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   bg:            { flex: 1, backgroundColor: '#0A0A0A' },
   center:        { flex: 1, backgroundColor: '#0A0A0A', justifyContent: 'center', alignItems: 'center' },
-  header:        { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 52, paddingBottom: 16, borderBottomWidth: 1, borderColor: '#1A1A1A' },
-  backBtn:       { padding: 6, width: 60 },
+  header:        { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 14, borderBottomWidth: 1, borderColor: '#1A1A1A' },
+  backBtn:       { paddingVertical: 10, paddingHorizontal: 8, minWidth: 88, minHeight: 44, justifyContent: 'center' },
   backText:      { color: '#00E5FF', fontWeight: '700', fontSize: 14 },
   title:         { color: '#FFF', fontSize: 16, fontWeight: '900', letterSpacing: 3 },
-  scroll:        { padding: 16 },
+  scroll:        { paddingTop: 12, flexGrow: 1 },
   summaryCard:   { backgroundColor: '#111', borderRadius: 14, padding: 20, alignItems: 'center', marginBottom: 20, borderWidth: 1, borderColor: '#1E1E1E' },
   summaryNum:    { color: '#00E5FF', fontSize: 42, fontWeight: '900' },
   summaryLabel:  { color: '#444', fontSize: 13, marginTop: 4 },

@@ -4,9 +4,18 @@
  */
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity,
-  StyleSheet, ScrollView, Alert, ActivityIndicator,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  Alert,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { API_URL } from '../api/config';
 
@@ -15,6 +24,7 @@ const LEVELS  = ['Beginner', 'Intermediate', 'Advanced'];
 const DAYS    = ['2', '3', '4', '5', '6'];
 
 export default function SetupScreen({ navigation }: any) {
+  const insets = useSafeAreaInsets();
   const [weight, setWeight]         = useState('');
   const [targetWeight, setTWeight]  = useState('');
   const [height, setHeight]         = useState('');
@@ -88,8 +98,29 @@ export default function SetupScreen({ navigation }: any) {
     </TouchableOpacity>
   );
 
+  const scrollContent = [
+    styles.container,
+    {
+      paddingTop: insets.top + 20,
+      paddingBottom: insets.bottom + 36,
+      paddingLeft: 20 + insets.left,
+      paddingRight: 20 + insets.right,
+    },
+  ];
+
   return (
-    <ScrollView style={styles.bg} contentContainerStyle={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.bg}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top : 0}
+    >
+    <ScrollView
+      style={styles.bgFlex}
+      contentContainerStyle={scrollContent}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      showsVerticalScrollIndicator={false}
+    >
       <Text style={styles.brand}>EXECUTION</Text>
       <Text style={styles.subtitle}>Setup your training program</Text>
 
@@ -203,21 +234,23 @@ export default function SetupScreen({ navigation }: any) {
         }
       </TouchableOpacity>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   bg:            { flex: 1, backgroundColor: '#0A0A0A' },
-  container:     { padding: 24, paddingTop: 60, paddingBottom: 40 },
+  bgFlex:        { flex: 1 },
+  container:     { flexGrow: 1 },
   brand:         { color: '#00E5FF', fontSize: 32, fontWeight: '900', letterSpacing: 4 },
   subtitle:      { color: '#555', fontSize: 14, marginBottom: 32 },
   label:         { color: '#888', fontSize: 13, fontWeight: '600', marginTop: 20, marginBottom: 8, letterSpacing: 1 },
-  input:         { backgroundColor: '#161616', color: '#FFF', fontSize: 18, padding: 14, borderRadius: 10, borderWidth: 1, borderColor: '#222' },
+  input:         { backgroundColor: '#161616', color: '#FFF', fontSize: 16, minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 10, borderWidth: 1, borderColor: '#222' },
   chipRow:       { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  chip:          { backgroundColor: '#161616', borderWidth: 1, borderColor: '#2A2A2A', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8 },
+  chip:          { backgroundColor: '#161616', borderWidth: 1, borderColor: '#2A2A2A', minHeight: 44, paddingVertical: 12, paddingHorizontal: 16, borderRadius: 8, justifyContent: 'center' },
   chipActive:    { backgroundColor: '#00E5FF', borderColor: '#00E5FF' },
   chipText:      { color: '#888', fontWeight: '600', fontSize: 13 },
   chipTextActive:{ color: '#000' },
-  btn:           { backgroundColor: '#00E5FF', padding: 18, borderRadius: 12, alignItems: 'center', marginTop: 40 },
+  btn:           { backgroundColor: '#00E5FF', minHeight: 52, paddingVertical: 16, paddingHorizontal: 20, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 40 },
   btnText:       { color: '#000', fontWeight: '900', fontSize: 16, letterSpacing: 1 },
 });
