@@ -108,6 +108,8 @@ function applyProgressionFromWeekLogs(user, weekKey) {
         if (add > 0) next = tw + add;
       } else if (avgReps < minR) {
         next = tw - 2.5;
+        // Slight weekly volume trim when performance is below target range.
+        ex.targetSets = Math.max(1, (Number(ex.targetSets) || 3) - 1);
       }
 
       next = roundHalf(next);
@@ -135,4 +137,53 @@ module.exports = {
   isoWeekKeyUTC,
   nextIsoWeekKey,
   maybeAdvanceWeeklyProgression,
+  applyWeeklyProgression,
 };
+
+/**
+ * Lightweight rolling weekly progression using recent workout logs.
+ * Called after each completed workout log.
+ */
+function applyWeeklyProgression(user) {
+  const logs = user.workoutLogs || [];
+  const routine = user.routine || [];
+  if (logs.length < 2 || !routine.length) return user;
+
+  const recent = logs.slice(-7);
+  const exerciseStats = {};
+
+  for (const log of recent) {
+    for (const ex of log.exercises || []) {
+      if (!exerciseStats[ex.id]) {
+        exerciseStats[ex.id] = { reps: [], weight: [] };
+      }
+      const done = (ex.sets || []).filter((s) => s.completed);
+      if (!done.length) continue;
+      const avgReps = done.reduce((a, s) => a + (Number(s.reps) || 0), 0) / done.length;
+      const maxWeight = done.reduce((m, s) => Math.max(m, Number(s.weight) || 0), 0);
+      exerciseStats[ex.id].reps.push(avgReps);
+      exerciseStats[ex.id].weight.push(maxWeight);
+    }
+  }
+
+  for (const day of routine) {
+    for (const ex of day.exercises || []) {
+      const stats = exerciseStats[ex.id];
+      if (!stats || !stats.reps.length) continue;
+
+      const avgReps = stats.reps.reduce((a, b) => a + b, 0) / stats.reps.length;
+      const minRep = Number(ex.repRange?.[0]) || 6;
+      const maxRep = Number(ex.repRange?.[1]) || 12;
+
+      if ((Number(ex.targetWeight) || 0) <= 0) continue;
+
+      if (avgReps >= maxRep) {
+        ex.targetWeight = roundHalf((Number(ex.targetWeight) || 0) + 2.5);
+      } else if (avgReps < minRep) {
+        ex.targetWeight = roundHalf((Number(ex.targetWeight) || 0) * 0.95);
+        ex.targetSets = Math.max(1, (Number(ex.targetSets) || 3) - 1);
+      }
+    }
+  }
+  return user;
+}

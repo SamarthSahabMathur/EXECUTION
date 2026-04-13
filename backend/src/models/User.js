@@ -45,6 +45,9 @@ const WorkoutLogSchema = new mongoose.Schema(
     date: { type: Date, default: Date.now },
     dayName: { type: String, default: '' },
     exercises: { type: [ExerciseSchema], default: [] },
+    improvementLines: { type: [String], default: [] },
+    deloadFeedback: { type: [String], default: [] },
+    recoveryHint: { type: String, default: '' },
   },
   { _id: false }
 );
@@ -60,11 +63,17 @@ const UserSchema = new mongoose.Schema(
     goal: String,
     experienceLevel: String,
     daysPerWeek: Number,
+    equipment: { type: String, default: 'Gym' },
+    sessionTime: { type: Number, default: 45 },
+    trainingFocus: { type: String, default: 'Hypertrophy' },
+    injuryFlags: { type: [String], default: [] },
+    profileComplete: { type: Boolean, default: false },
 
     routine: { type: [DaySchema], default: [] },
     currentDayIndex: { type: Number, default: 0 },
 
     streak: { type: Number, default: 0 },
+    bestStreak: { type: Number, default: 0 },
     lastWorkoutDate: { type: String, default: '' },
     completedToday: { type: Boolean, default: false },
     lastWorkout: { type: [ExerciseSchema], default: [] },

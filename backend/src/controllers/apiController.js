@@ -73,6 +73,7 @@ function stripPreviousForPersistence(exercises) {
 // ─────────────────────────────────────────────
 // POST /api/user/setup
 // ─────────────────────────────────────────────
+
 exports.setupUser = async (req, res) => {
   try {
     const {

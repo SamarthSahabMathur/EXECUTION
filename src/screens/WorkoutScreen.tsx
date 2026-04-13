@@ -512,6 +512,7 @@ export default function WorkoutScreen({ route, navigation }: any) {
             <Text style={styles.modalSub}>Workout logged. You&apos;re synced.</Text>
 
             <Text style={styles.completedToday}>✅ Completed Today</Text>
+            <Text style={styles.summaryTitle}>Session Summary</Text>
 
             {sessionCoachNotes?.deloads?.length ? (
               <View style={styles.deloadBox}>
@@ -535,7 +536,9 @@ export default function WorkoutScreen({ route, navigation }: any) {
                   </Text>
                 ))}
               </View>
-            ) : null}
+            ) : (
+              <Text style={styles.noImprove}>No improvements yet - keep pushing.</Text>
+            )}
 
             <TouchableOpacity style={styles.modalBtn} onPress={goHomeAfterSave} activeOpacity={0.75}>
               <Text style={styles.modalBtnText}>RETURN TO HOME</Text>
@@ -815,7 +818,13 @@ const styles = StyleSheet.create({
     color: '#7BED9F',
     fontWeight: '700',
     fontSize: 15,
-    marginBottom: 16,
+    marginBottom: 8,
+  },
+  summaryTitle: {
+    color: '#BBB',
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 10,
   },
 
   improveBox: {
@@ -834,6 +843,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 22,
     marginBottom: 4,
+  },
+  noImprove: {
+    color: '#888',
+    marginBottom: 16,
+    fontSize: 13,
   },
 
   modalBtn: {

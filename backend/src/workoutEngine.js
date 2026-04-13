@@ -1,122 +1,171 @@
-/**
- * Builds a simple weekly routine (no auth — single-user style app).
- */
-
-function ex(id, name, muscleGroup, repRange, targetWeight, targetSets) {
-  return { id, name, muscleGroup, repRange, targetWeight, targetSets };
+function ex(id, name, muscleGroup, tags = []) {
+  return { id, name, muscleGroup, tags };
 }
 
-function day(dayName, exercises) {
-  return { dayName, exercises };
+const LIBRARY = [
+  ex('sq', 'Back Squat', 'Legs', ['gym', 'barbell', 'compound']),
+  ex('front_sq', 'Front Squat', 'Legs', ['gym', 'barbell', 'compound']),
+  ex('deadlift', 'Deadlift', 'Legs', ['gym', 'barbell', 'compound']),
+  ex('rdl', 'Romanian Deadlift', 'Legs', ['gym', 'barbell', 'dumbbell']),
+  ex('leg_press', 'Leg Press', 'Legs', ['gym', 'machine']),
+  ex('split_sq', 'Bulgarian Split Squat', 'Legs', ['home', 'gym', 'dumbbell']),
+  ex('db_lunge', 'Dumbbell Reverse Lunge', 'Legs', ['home', 'gym', 'dumbbell']),
+  ex('calf_raise', 'Standing Calf Raise', 'Legs', ['home', 'gym']),
+  ex('bench', 'Bench Press', 'Chest', ['gym', 'barbell', 'compound']),
+  ex('incline_db', 'Incline DB Press', 'Chest', ['home', 'gym', 'dumbbell']),
+  ex('pushup', 'Push-Up', 'Chest', ['home', 'gym', 'bodyweight']),
+  ex('db_press', 'Dumbbell Press', 'Chest', ['home', 'gym', 'dumbbell']),
+  ex('ohp', 'Overhead Press', 'Shoulders', ['gym', 'barbell', 'dumbbell']),
+  ex('lat_raise', 'Lateral Raise', 'Shoulders', ['home', 'gym', 'dumbbell']),
+  ex('face_pull', 'Face Pull', 'Shoulders', ['gym', 'cable']),
+  ex('row', 'Barbell Row', 'Back', ['gym', 'barbell', 'compound']),
+  ex('db_row', 'One-Arm DB Row', 'Back', ['home', 'gym', 'dumbbell']),
+  ex('lat_pulldown', 'Lat Pulldown', 'Back', ['gym', 'cable']),
+  ex('pullup', 'Pull-Up', 'Back', ['home', 'gym', 'bodyweight']),
+  ex('curl', 'DB Curl', 'Arms', ['home', 'gym', 'dumbbell']),
+  ex('tricep_ext', 'Overhead Tricep Extension', 'Arms', ['home', 'gym', 'dumbbell']),
+  ex('pushdown', 'Tricep Pushdown', 'Arms', ['gym', 'cable']),
+  ex('plank', 'Plank', 'Core', ['home', 'gym', 'bodyweight']),
+  ex('crunch', 'Cable Crunch', 'Core', ['gym', 'cable']),
+  ex('leg_raise', 'Leg Raise', 'Core', ['home', 'gym', 'bodyweight']),
+];
+
+function roundTo2p5(x) {
+  return Math.round(x / 2.5) * 2.5;
 }
 
-function baseWeight(userWeight, factor) {
-  const w = Math.round((userWeight * factor) / 2.5) * 2.5;
-  return Math.max(20, Math.min(w, 140));
+function baseWeight(userWeight, factor, level) {
+  const levelMul = level === 'Advanced' ? 1.1 : level === 'Intermediate' ? 1 : 0.9;
+  return Math.max(5, Math.min(160, roundTo2p5(userWeight * factor * levelMul)));
+}
+
+function focusRepRange(focus) {
+  if (focus === 'Strength') return [3, 6];
+  if (focus === 'Fat Loss') return [10, 15];
+  return [6, 12];
+}
+
+function focusSetBase(focus) {
+  if (focus === 'Strength') return 4;
+  if (focus === 'Fat Loss') return 3;
+  return 3;
+}
+
+function levelSetAdj(level) {
+  if (level === 'Advanced') return 1;
+  if (level === 'Beginner') return -1;
+  return 0;
+}
+
+function sessionExerciseCount(sessionTime) {
+  if (sessionTime <= 30) return 4;
+  if (sessionTime <= 45) return 5;
+  return 6;
+}
+
+function sessionSetAdj(sessionTime) {
+  if (sessionTime < 45) return -1;
+  return 0;
+}
+
+function injuryFiltered(exercises, injuryFlags) {
+  const flags = new Set((injuryFlags || []).map((x) => String(x).toLowerCase()));
+  return exercises.filter((e) => {
+    if (flags.has('knee') && ['Back Squat', 'Front Squat', 'Leg Press'].includes(e.name)) return false;
+    if (flags.has('shoulder') && ['Bench Press', 'Overhead Press', 'Incline DB Press'].includes(e.name)) return false;
+    if (flags.has('back') && ['Deadlift', 'Barbell Row', 'Romanian Deadlift'].includes(e.name)) return false;
+    return true;
+  });
+}
+
+function byEquipment(exercises, equipment) {
+  const tag = equipment === 'Home' ? 'home' : 'gym';
+  return exercises.filter((e) => e.tags.includes(tag));
+}
+
+function pickByGroup(pool, group, used) {
+  const c = pool.filter((e) => e.muscleGroup === group && !used.has(e.id));
+  if (!c.length) return null;
+  const x = c[0];
+  used.add(x.id);
+  return x;
+}
+
+function templateForDays(daysPerWeek) {
+  const d = Math.max(2, Math.min(6, daysPerWeek || 3));
+  if (d <= 3) return ['Full Body', 'Upper', 'Lower'];
+  if (d === 4) return ['Upper', 'Lower', 'Upper', 'Lower'];
+  if (d === 5) return ['Push', 'Pull', 'Legs', 'Upper', 'Lower'];
+  return ['Push', 'Pull', 'Legs', 'Push', 'Pull', 'Legs'];
+}
+
+function buildDayPlan(dayName, pool) {
+  const used = new Set();
+  const list = [];
+  const pushGroups = ['Chest', 'Shoulders', 'Arms'];
+  const pullGroups = ['Back', 'Arms', 'Core'];
+  const legGroups = ['Legs', 'Core'];
+
+  if (dayName === 'Push') pushGroups.forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
+  else if (dayName === 'Pull') pullGroups.forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
+  else if (dayName === 'Legs' || dayName === 'Lower') legGroups.forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
+  else if (dayName === 'Upper') ['Chest', 'Back', 'Shoulders', 'Arms'].forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
+  else ['Legs', 'Chest', 'Back', 'Shoulders', 'Core', 'Arms'].forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
+
+  for (const e of pool) {
+    if (list.length >= 8) break;
+    if (!used.has(e.id)) list.push(e);
+  }
+  return list;
+}
+
+function enrichExercise(raw, body, repRange, setCount) {
+  const bw = Number(body.weight) || 70;
+  const factorByGroup = {
+    Legs: 0.9,
+    Chest: 0.45,
+    Back: 0.5,
+    Shoulders: 0.3,
+    Arms: 0.22,
+    Core: 0,
+  };
+  const factor = factorByGroup[raw.muscleGroup] ?? 0.3;
+  const tw = raw.tags.includes('bodyweight') || raw.muscleGroup === 'Core'
+    ? 0
+    : baseWeight(bw, factor, body.experienceLevel);
+  return {
+    id: `${raw.id}_${body.trainingFocus || 'focus'}`,
+    name: raw.name,
+    muscleGroup: raw.muscleGroup,
+    repRange,
+    targetWeight: tw,
+    targetSets: Math.max(1, setCount),
+  };
 }
 
 function generateRoutine(body) {
-  const bw = body.weight || 70;
+  const equipment = body.equipment || 'Gym';
+  const sessionTime = Number(body.sessionTime) || 45;
+  const focus = body.trainingFocus || 'Hypertrophy';
   const level = body.experienceLevel || 'Beginner';
-  const n = Math.min(6, Math.max(2, body.daysPerWeek || 3));
+  const days = Number(body.daysPerWeek) || 3;
+  const repRange = focusRepRange(focus);
+  const setCount = focusSetBase(focus) + levelSetAdj(level) + sessionSetAdj(sessionTime);
+  const maxExercises = sessionExerciseCount(sessionTime);
 
-  const pushW = baseWeight(bw, level === 'Advanced' ? 0.55 : level === 'Intermediate' ? 0.45 : 0.35);
-  const pullW = baseWeight(bw, level === 'Advanced' ? 0.5 : 0.4);
-  const legW = baseWeight(bw, level === 'Advanced' ? 0.9 : 0.75);
-
-  const upper1 = day('Upper A', [
-    ex('ua-bp', 'Barbell Bench', 'Chest', [6, 10], pushW, 3),
-    ex('ua-row', 'Barbell Row', 'Back', [6, 10], pullW, 3),
-    ex('ua-ohp', 'Overhead Press', 'Shoulders', [6, 10], pushW * 0.55, 3),
-    ex('ua-lat', 'Lat Pulldown', 'Back', [8, 12], pullW * 0.9, 3),
-    ex('ua-tri', 'Tricep Pushdown', 'Arms', [10, 14], 15, 3),
-    ex('ua-curl', 'Barbell Curl', 'Arms', [8, 12], 20, 3),
-  ]);
-
-  const lower1 = day('Lower A', [
-    ex('la-sq', 'Back Squat', 'Legs', [5, 8], legW, 4),
-    ex('la-rdl', 'Romanian Deadlift', 'Legs', [6, 10], legW * 0.85, 3),
-    ex('la-lp', 'Leg Press', 'Legs', [10, 15], legW * 1.4, 3),
-    ex('la-legc', 'Leg Curl', 'Legs', [10, 14], 25, 3),
-    ex('la-calf', 'Calf Raise', 'Legs', [12, 18], 40, 3),
-    ex('la-plank', 'Plank', 'Core', [30, 60], 0, 3),
-  ]);
-
-  const upper2 = day('Upper B', [
-    ex('ub-inc', 'Incline DB Press', 'Chest', [8, 12], pushW * 0.85, 3),
-    ex('ub-cg', 'Close-Grip Pulldown', 'Back', [8, 12], pullW * 0.85, 3),
-    ex('ub-lat', 'One-Arm Row', 'Back', [8, 12], pullW * 0.75, 3),
-    ex('ub-face', 'Face Pull', 'Shoulders', [12, 16], 15, 3),
-    ex('ub-hammer', 'Hammer Curl', 'Arms', [8, 12], 18, 3),
-    ex('ub-skull', 'Skull Crusher', 'Arms', [8, 12], 20, 3),
-  ]);
-
-  const lower2 = day('Lower B', [
-    ex('lb-dead', 'Deadlift', 'Legs', [3, 6], legW * 1.05, 3),
-    ex('lb-front', 'Front Squat', 'Legs', [6, 10], legW * 0.75, 3),
-    ex('lb-lunge', 'Walking Lunge', 'Legs', [10, 14], 20, 3),
-    ex('lb-legext', 'Leg Extension', 'Legs', [12, 16], 30, 3),
-    ex('lb-hang', 'Hanging Knee Raise', 'Core', [8, 15], 0, 3),
-    ex('lb-calf', 'Seated Calf', 'Legs', [12, 18], 35, 3),
-  ]);
-
-  const push = day('Push', [
-    ex('p-bp', 'Bench Press', 'Chest', [6, 10], pushW, 4),
-    ex('p-ohp', 'OHP', 'Shoulders', [6, 10], pushW * 0.55, 3),
-    ex('p-inc', 'Incline Press', 'Chest', [8, 12], pushW * 0.85, 3),
-    ex('p-lat', 'Lateral Raise', 'Shoulders', [12, 16], 10, 3),
-    ex('p-tri', 'Tricep Dip', 'Arms', [8, 12], 0, 3),
-    ex('p-press', 'Machine Chest Press', 'Chest', [8, 12], pushW * 0.8, 3),
-  ]);
-
-  const pull = day('Pull', [
-    ex('pl-pull', 'Pull-Up', 'Back', [5, 10], 0, 4),
-    ex('pl-row', 'Cable Row', 'Back', [8, 12], pullW, 3),
-    ex('pl-shrug', 'DB Shrug', 'Back', [10, 14], 24, 3),
-    ex('pl-curl', 'EZ Curl', 'Arms', [8, 12], 22, 3),
-    ex('pl-hammer', 'Hammer Curl', 'Arms', [8, 12], 18, 3),
-    ex('pl-rear', 'Rear Delt Fly', 'Shoulders', [12, 16], 8, 3),
-  ]);
-
-  const legs = day('Legs', [
-    ex('lg-sq', 'Squat', 'Legs', [5, 8], legW, 4),
-    ex('lg-legp', 'Leg Press', 'Legs', [10, 15], legW * 1.35, 3),
-    ex('lg-rdl', 'RDL', 'Legs', [6, 10], legW * 0.85, 3),
-    ex('lg-legc', 'Leg Curl', 'Legs', [10, 14], 25, 3),
-    ex('lg-calf', 'Standing Calf', 'Legs', [12, 18], 40, 3),
-    ex('lg-crunch', 'Cable Crunch', 'Core', [10, 15], 25, 3),
-  ]);
-
-  const fullA = day('Full Body A', [
-    ex('fa-sq', 'Goblet Squat', 'Legs', [8, 12], Math.min(40, legW * 0.45), 3),
-    ex('fa-push', 'Push-Up', 'Chest', [8, 15], 0, 3),
-    ex('fa-row', 'DB Row', 'Back', [8, 12], pullW * 0.45, 3),
-    ex('fa-rdl', 'RDL', 'Legs', [8, 12], legW * 0.55, 3),
-    ex('fa-plank', 'Plank', 'Core', [30, 60], 0, 3),
-    ex('fa-curl', 'DB Curl', 'Arms', [10, 14], 12, 3),
-  ]);
-
-  const fullB = day('Full Body B', [
-    ex('fb-lunge', 'Reverse Lunge', 'Legs', [10, 14], 16, 3),
-    ex('fb-dbpress', 'DB Bench', 'Chest', [8, 12], pushW * 0.35, 3),
-    ex('fb-pulld', 'Lat Pulldown', 'Back', [8, 12], pullW * 0.75, 3),
-    ex('fb-legc', 'Leg Curl', 'Legs', [10, 14], 22, 3),
-    ex('fb-tri', 'Overhead Extension', 'Arms', [10, 14], 14, 3),
-    ex('fb-dead', 'Trap Bar Deadlift', 'Legs', [5, 8], legW * 0.65, 3),
-  ]);
-
-  const templatesByLevel = {
-    Beginner: [fullA, fullB, upper1],
-    Intermediate: [upper1, lower1, upper2, lower2],
-    Advanced: [push, pull, legs, upper1, lower1, lower2],
-  };
-
-  const pool = templatesByLevel[level] || templatesByLevel.Beginner;
-  const routine = [];
-  for (let i = 0; i < n; i++) {
-    routine.push(pool[i % pool.length]);
+  let pool = byEquipment(LIBRARY, equipment);
+  pool = injuryFiltered(pool, body.injuryFlags || []);
+  if (!pool.length) {
+    pool = byEquipment(LIBRARY, equipment === 'Home' ? 'Gym' : 'Home');
   }
-  return routine;
+
+  const split = templateForDays(days);
+  return split.map((name, i) => {
+    const plan = buildDayPlan(name, pool)
+      .slice(0, maxExercises)
+      .map((e) => enrichExercise(e, body, repRange, setCount));
+    return { dayName: `${name} ${i + 1}`, exercises: plan };
+  });
 }
 
 module.exports = { generateRoutine };
