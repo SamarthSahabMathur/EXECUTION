@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL } from '../api/config';
 
@@ -12,8 +11,10 @@ export default function SettingsScreen({ navigation }: any) {
     setResetting(true);
     try {
       await fetch(`${API_URL}/user/reset`, { method: 'DELETE' });
-      await AsyncStorage.clear();
+
+      // ✅ Backend is now source of truth
       navigation.reset({ index: 0, routes: [{ name: 'Setup' }] });
+
     } catch {
       Alert.alert('Reset failed', 'Could not reset now. Please try again.');
     } finally {
@@ -26,6 +27,7 @@ export default function SettingsScreen({ navigation }: any) {
       <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} activeOpacity={0.75}>
         <Text style={styles.backTxt}>← Back</Text>
       </TouchableOpacity>
+
       <Text style={styles.title}>Settings</Text>
       <Text style={styles.sub}>Reset app data and start setup again.</Text>
 
