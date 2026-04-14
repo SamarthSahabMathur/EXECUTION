@@ -4,27 +4,34 @@
     "slug": "execution",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.jpg",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.jpg",
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#0A0A0A"
     },
     "ios": {
-      "supportsTablet": false
+      "supportsTablet": false,
+      "bundleIdentifier": "com.execution.app",
+      "buildNumber": "3"
     },
     "android": {
       "package": "com.execution.app",
       "versionCode": 3,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/adaptive-icon.jpg",
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0A0A0A"
       }
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "Execution",
+      "shortName": "Execution",
+      "description": "Training Intelligence — Track. Progress. Execute.",
+      "themeColor": "#F5C518",
+      "backgroundColor": "#0A0A0A"
     },
     "extra": {
       "eas": {
