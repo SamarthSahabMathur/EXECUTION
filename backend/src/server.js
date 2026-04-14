@@ -148,18 +148,18 @@ function lastSetsForExerciseFromLogs(logs, exerciseId) {
   return [];
 }
 
-function mergePrevious(dayExercises, workoutLogs) {
+function mergePrevious(dayExercises, workoutLogs, plateauWarnings = new Set()) {
   return dayExercises.map((e) => ({
-    id:           e.id,
-    name:         e.name,
-    muscleGroup:  e.muscleGroup,
-    isCompound:   !!e.isCompound,
-    repRange:     e.repRange,
-    targetWeight: e.targetWeight,
-    targetSets:   e.targetSets,
-    previous:     lastSetsForExerciseFromLogs(workoutLogs, e.id),
-    // Use exercise-based rest guidance (compound vs isolation) with fallback
-    restGuidance: restGuidanceFromExercise(e) || restGuidanceFromRepRange(e.repRange || [8, 12]),
+    id:             e.id,
+    name:           e.name,
+    muscleGroup:    e.muscleGroup,
+    isCompound:     !!e.isCompound,
+    repRange:       e.repRange,
+    targetWeight:   e.targetWeight,
+    targetSets:     e.targetSets,
+    previous:       lastSetsForExerciseFromLogs(workoutLogs, e.id),
+    restGuidance:   restGuidanceFromExercise(e) || restGuidanceFromRepRange(e.repRange || [8, 12]),
+    plateauWarning: plateauWarnings.has(e.id),
   }));
 }
 
@@ -212,6 +212,31 @@ function buildProgressSummary(logs) {
     }
   }
   return byName;
+}
+
+// ── Plateau Detection ───────────────────────────────────────────────────────────
+
+/**
+ * Returns a Set of exercise IDs that have plateaued.
+ * Plateau = same max weight for the last 3 logged sessions of that exercise.
+ */
+function computePlateauWarnings(workoutLogs, exercises) {
+  const warnings = new Set();
+  for (const ex of exercises) {
+    const weights = [];
+    for (let i = (workoutLogs || []).length - 1; i >= 0 && weights.length < 3; i--) {
+      const found = (workoutLogs[i].exercises || []).find((e) => e.id === ex.id);
+      if (!found) continue;
+      const done = (found.sets || []).filter((s) => s.completed && Number(s.weight) > 0);
+      if (!done.length) continue;
+      const maxW = Math.max(...done.map((s) => Number(s.weight)));
+      weights.push(maxW);
+    }
+    if (weights.length >= 3 && weights[0] === weights[1] && weights[1] === weights[2] && weights[0] > 0) {
+      warnings.add(ex.id);
+    }
+  }
+  return warnings;
 }
 
 // ── Calorie Engine ─────────────────────────────────────────────────────────────
@@ -444,9 +469,10 @@ api.get('/workout/today', async (req, res) => {
     user.completedToday = user.lastWorkoutDate === t;
     await user.save();
 
-    const idx        = user.currentDayIndex % user.routine.length;
-    const dayPlan    = user.routine[idx];
-    const exercises  = mergePrevious(dayPlan.exercises || [], user.workoutLogs || []);
+    const idx             = user.currentDayIndex % user.routine.length;
+    const dayPlan         = user.routine[idx];
+    const plateauWarnings = computePlateauWarnings(user.workoutLogs, dayPlan.exercises || []);
+    const exercises       = mergePrevious(dayPlan.exercises || [], user.workoutLogs || [], plateauWarnings);
     const weeklyRate = calcWeeklyCompletionRate(user.workoutLogs, user.daysPerWeek);
     const last7Days  = buildLast7Days(user.workoutLogs);
     const lastLog    = (user.workoutLogs || []).slice(-1)[0] || null;
@@ -483,7 +509,7 @@ api.post('/workout/log', async (req, res) => {
       return res.status(400).json({ success: false, error: 'No plan found. Run setup first.' });
     }
 
-    const { dayName, exercises, grindThisSession } = req.body || {};
+    const { dayName, exercises, grindThisSession, notes } = req.body || {};
     if (!dayName || !Array.isArray(exercises) || !exercises.length) {
       return res.status(400).json({ success: false, error: 'Invalid workout payload' });
     }
@@ -568,6 +594,7 @@ api.post('/workout/log', async (req, res) => {
     user.workoutLogs.push({
       date: new Date(), dayName, exercises: normalized,
       improvementLines, deloadFeedback, recoveryHint: recoveryHint || '',
+      notes: typeof notes === 'string' ? notes.slice(0, 500) : '',
     });
 
     // Rolling cap
@@ -762,6 +789,38 @@ api.get('/user/profile', async (req, res) => {
     res.status(500).json({ success: false, error: 'Server error' });
   }
 });
+
+// ─── PATCH /user/profile — edit profile fields ────────────────────────────────
+
+api.patch('/user/profile', async (req, res) => {
+  try {
+    const user = await getSingletonUser();
+    if (!user) return res.status(404).json({ success: false, error: 'No profile' });
+
+    const allowed = ['name','weight','targetWeight','height','age','gender',
+                     'goal','experienceLevel','daysPerWeek','equipment',
+                     'trainingFocus','activityLevel'];
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) user[key] = req.body[key];
+    }
+
+    // Recalculate calories + protein target whenever nutrition-relevant fields change
+    user.targetCalories = calculateTargetCalories(user);
+    resetNutritionIfNewDay(user);
+
+    await user.save();
+
+    res.json({
+      success: true,
+      nutrition: buildNutritionPayload(user),
+      targetCalories: user.targetCalories,
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ success: false, error: 'Update failed' });
+  }
+});
+
 
 // ─── GET /rewards — N7 ────────────────────────────────────────────────────────
 

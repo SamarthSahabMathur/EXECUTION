@@ -13,6 +13,23 @@ const GOLD  = '#F5C518';
 const BG    = '#0A0A0A';
 const CARD  = '#111';
 
+const QUOTES = [
+  'Discipline beats motivation every time.',
+  'One more rep changes everything.',
+  'The iron never lies.',
+  'Pain is temporary. Gains are forever.',
+  'Your only competition is who you were yesterday.',
+  'Every rep is a vote for the person you want to become.',
+  'Get comfortable being uncomfortable.',
+  'Strong is not a look. It is a decision.',
+  'Champions train. Losers complain.',
+  'Show up. Do the work. Repeat.',
+];
+
+function randomQuote() {
+  return QUOTES[Math.floor(Math.random() * QUOTES.length)];
+}
+
 export default function HomeScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
 
@@ -40,6 +57,10 @@ export default function HomeScreen({ navigation }: any) {
   const [bwModal,  setBwModal]  = useState(false);
   const [bwInput,  setBwInput]  = useState('');
   const [bwSaving, setBwSaving] = useState(false);
+
+  // ── Motivational quote (refreshed on each focus) ──────────────────────────
+  const [dailyQuote, setDailyQuote] = useState(randomQuote());
+
 
   const pulse      = useRef(new Animated.Value(0.85)).current;
   const workoutRef = useRef<any>(null);
@@ -103,7 +124,11 @@ export default function HomeScreen({ navigation }: any) {
     }
   };
 
-  useFocusEffect(useCallback(() => { fetchToday(); }, []));
+  useFocusEffect(useCallback(() => {
+    setDailyQuote(randomQuote());
+    fetchToday();
+  }, []));
+
 
   const logBodyWeight = async () => {
     const w = parseFloat(bwInput);
@@ -176,6 +201,13 @@ export default function HomeScreen({ navigation }: any) {
             <Text style={s.starBadge}>⭐ {totalStars}</Text>
             {trophyCount > 0 && <Text style={s.trophyBadge}>🏆 {trophyCount}</Text>}
           </View>
+        </View>
+
+        {/* ── MOTIVATIONAL QUOTE ── */}
+        <View style={s.quoteStrip}>
+          <Text style={s.quoteMark}>"</Text>
+          <Text style={s.quoteTxt}>{dailyQuote}</Text>
+          <Text style={s.quoteMark}>"</Text>
         </View>
 
         <View style={s.content}>
@@ -426,4 +458,9 @@ const s = StyleSheet.create({
   },
   modalBtn:    { backgroundColor: GOLD, borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
   modalBtnTxt: { color: '#000', fontWeight: '900', fontSize: 15 },
+
+  // Motivational quote
+  quoteStrip:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: 1, borderColor: '#0D0D0D' },
+  quoteMark:   { color: GOLD, fontSize: 18, fontWeight: '900', lineHeight: 22, alignSelf: 'flex-start' },
+  quoteTxt:    { color: '#444', fontSize: 12, fontStyle: 'italic', textAlign: 'center', flex: 1, lineHeight: 18 },
 });

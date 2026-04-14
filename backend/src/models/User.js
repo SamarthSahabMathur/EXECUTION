@@ -49,6 +49,7 @@ const WorkoutLogSchema = new mongoose.Schema(
     improvementLines: { type: [String], default: [] },
     deloadFeedback:   { type: [String], default: [] },
     recoveryHint:     { type: String, default: '' },
+    notes:            { type: String, default: '' },
   },
   { _id: false }
 );
