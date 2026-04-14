@@ -172,7 +172,9 @@ export default function HomeScreen({ navigation }: any) {
     fetch(`${API_URL}/health`).catch(() => { });
   }, []);
 
-  // Load cache immediately on mount (makes app feel instant even with cold Render)
+  // Load cache immediately on mount
+  // If cache exists: show full home screen instantly, fetch fresh data in background
+  // If no cache: show spinner until server responds
   useEffect(() => {
     AsyncStorage.getItem(CACHE_KEY)
       .then(raw => {
@@ -190,11 +192,15 @@ export default function HomeScreen({ navigation }: any) {
             setLast7Days(cached.last7Days || []);
             setTotalStars(cached.totalStars || 0);
             setTrophyCount(cached.trophyCount || 0);
+            // KEY FIX: dismiss spinner — cached data is enough to render the full screen
+            // fetchToday() will still run and silently update with fresh server data
+            setLoading(false);
           }
-        } catch { /* corrupt cache — ignore, will be overwritten */ }
+        } catch { /* corrupt cache — ignore */ }
       })
-      .catch(() => { });
+      .catch(() => {});
   }, []);
+
 
   useFocusEffect(useCallback(() => {
     setDailyQuote(randomQuote());
@@ -218,7 +224,7 @@ export default function HomeScreen({ navigation }: any) {
     }
   };
 
-  // ── Loading screen ────────────────────────────────────────────────────────
+  // ── Loading screen — only shown for FIRST-TIME users (no cache exists) ──────
   if (loading) {
     return (
       <View style={s.center}>
@@ -226,8 +232,16 @@ export default function HomeScreen({ navigation }: any) {
           <ActivityIndicator size="large" color={GOLD} />
         </Animated.View>
         <Text style={s.loadingTxt}>Loading your mission...</Text>
+
+        {/* Quote shown during load — first impression matters */}
+        <View style={{ paddingHorizontal: 32, marginTop: 28 }}>
+          <Text style={{ color: '#222', fontSize: 13, fontStyle: 'italic', textAlign: 'center', lineHeight: 20 }}>
+            "{dailyQuote}"
+          </Text>
+        </View>
+
         {slowMsg && (
-          <View style={{ alignItems: 'center', marginTop: 18 }}>
+          <View style={{ alignItems: 'center', marginTop: 28 }}>
             <Text style={{ color: '#FF6B35', fontSize: 13, textAlign: 'center', lineHeight: 20 }}>
               ⏳ Server waking up — free tier takes ~30s on first load
             </Text>
@@ -251,6 +265,12 @@ export default function HomeScreen({ navigation }: any) {
         <Text style={{ color: '#666', fontSize: 13, textAlign: 'center', marginBottom: 20, lineHeight: 20 }}>
           Check your connection or wait for the{`\n`}server to wake up (~30 seconds)
         </Text>
+        {/* Quote even on error — app still feels alive */}
+        <View style={{ paddingHorizontal: 40, marginBottom: 24 }}>
+          <Text style={{ color: '#222', fontSize: 12, fontStyle: 'italic', textAlign: 'center', lineHeight: 18 }}>
+            "{dailyQuote}"
+          </Text>
+        </View>
         <TouchableOpacity style={s.retryBtn} onPress={() => { setLoadError(false); fetchToday(); }}>
           <Text style={{ color: '#000', fontWeight: '800' }}>↺ Try Again</Text>
         </TouchableOpacity>
