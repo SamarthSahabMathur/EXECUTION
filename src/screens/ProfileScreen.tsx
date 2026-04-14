@@ -5,6 +5,7 @@ import {
   ActivityIndicator, Alert, Modal, TextInput, Platform,
   KeyboardAvoidingView,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { API_URL } from '../api/config';
@@ -153,6 +154,8 @@ export default function ProfileScreen({ navigation }: any) {
     setResetting(true);
     try {
       await fetch(`${API_URL}/user/reset`, { method: 'DELETE' });
+      // Clear local cache so next user doesn't see stale data
+      await AsyncStorage.removeItem('execution_home_cache_v1').catch(() => {});
       navigation.reset({ index: 0, routes: [{ name: 'Setup' }] });
     } catch {
       Alert.alert('Reset failed', 'Try again.');

@@ -388,9 +388,16 @@ function analyzeWeightTrend(user) {
 // SINGLETON USER
 // ──────────────────────────────────────────────────────────────────────────────
 
+// Returns a full Mongoose document (supports .save() and .markModified())
 async function getSingletonUser() {
   return User.findOne().sort({ createdAt: 1 });
 }
+
+// Read-only lean version — ~75% faster, ONLY for routes that never call .save()
+async function getSingletonUserLean() {
+  return User.findOne().sort({ createdAt: 1 }).lean();
+}
+
 
 // ──────────────────────────────────────────────────────────────────────────────
 // EXPRESS APP
@@ -530,19 +537,19 @@ api.post('/workout/log', async (req, res) => {
         }))
       : [];
 
-    const normalized = exercises.map((ex) => {
+    const normalized = exercises.map((ex: any) => {
       const top = hitsTopRepRangeFromPayload(ex);
       return {
-        id:           ex.id,
-        name:         ex.name,
-        muscleGroup:  ex.muscleGroup || '',
+        id:           String(ex.id   || '').slice(0, 60),
+        name:         String(ex.name || 'Unknown').slice(0, 80),
+        muscleGroup:  String(ex.muscleGroup || '').slice(0, 40),
         isCompound:   !!ex.isCompound,
-        repRange:     ex.repRange || [8, 12],
-        targetWeight: ex.targetWeight || 0,
-        targetSets:   ex.targetSets   || 3,
-        sets: (ex.sets || []).map((s) => ({
-          weight:    Number(s.weight) || 0,
-          reps:      Number(s.reps)   || 0,
+        repRange:     Array.isArray(ex.repRange) ? ex.repRange.slice(0, 2).map(Number) : [8, 12],
+        targetWeight: Math.min(500, Math.max(0, Number(ex.targetWeight) || 0)),
+        targetSets:   Math.min(10,  Math.max(1, Number(ex.targetSets)   || 3)),
+        sets: (ex.sets || []).slice(0, 10).map((s: any) => ({
+          weight:    Math.min(300, Math.max(0, Number(s.weight) || 0)),
+          reps:      Math.min(100, Math.max(1, Number(s.reps)  || 1)),
           completed: !!s.completed,
         })),
         effort: top && ex.effort ? normalizeEffort(ex.effort) : '',
@@ -882,6 +889,93 @@ api.get('/progress', async (req, res) => {
   }
 });
 
+// ─── GET /health — keepalive ping (prevents Render 60s cold start surprise) ──
+
+api.get('/health', (_req, res) => res.json({ ok: true, ts: Date.now() }));
+
+// ─── GET /progress/summary — ProgressScreen data ─────────────────────────────
+
+api.get('/progress/summary', async (req, res) => {
+  try {
+    const user = await getSingletonUserLean();
+    if (!user) return res.status(404).json({ success: false, needsSetup: true });
+
+    const logs = user.workoutLogs || [];
+
+    // Strength progress: compare last 2 sessions for each exercise
+    const strengthMap: Record<string, number[]> = {};
+    for (const log of logs.slice(-10)) {
+      for (const ex of (log.exercises || [])) {
+        const done = (ex.sets || []).filter((s: any) => s.completed && Number(s.weight) > 0);
+        if (!done.length) continue;
+        const maxW = Math.max(...done.map((s: any) => Number(s.weight)));
+        if (!strengthMap[ex.name]) strengthMap[ex.name] = [];
+        strengthMap[ex.name].push(maxW);
+      }
+    }
+
+    const strengthProgress = Object.entries(strengthMap)
+      .filter(([, vals]) => vals.length >= 2)
+      .map(([exercise, vals]) => {
+        const delta = vals[vals.length - 1] - vals[0];
+        const arrow = delta > 0 ? `+${delta} kg ↑` : delta < 0 ? `${delta} kg ↓` : '→ Steady';
+        return { exercise, change: arrow };
+      })
+      .slice(0, 8);
+
+    // Last 7 days completion dots
+    const last7Days = buildLast7Days(logs);
+
+    // Weekly completion
+    const weeklyCompletionRate = calcWeeklyCompletionRate(logs, user.daysPerWeek);
+
+    // Unique workout day count
+    const totalWorkouts = uniqueWorkoutDays(logs).size;
+
+    res.json({
+      success:             true,
+      streak:              user.streak || 0,
+      bestStreak:          user.bestStreak || 0,
+      totalWorkouts,
+      weeklyCompletionRate,
+      last7Days,
+      strengthProgress,
+      totalStars:          user.totalStars || 0,
+      trophyCount:         (user.trophies || []).length,
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ success: false, error: 'Server error' });
+  }
+});
+
+// ─── GET /workout/history — last 10 sessions for history screen ───────────────
+
+api.get('/workout/history', async (_req, res) => {
+  try {
+    const user = await getSingletonUserLean();
+    if (!user) return res.status(404).json({ success: false, needsSetup: true });
+
+    const sessions = (user.workoutLogs || [])
+      .slice(-15)
+      .reverse()
+      .map((log: any) => ({
+        date:       log.date,
+        dayName:    log.dayName,
+        notes:      log.notes || '',
+        totalSets:  (log.exercises || []).reduce((a: number, ex: any) => a + (ex.sets || []).length, 0),
+        doneSets:   (log.exercises || []).reduce((a: number, ex: any) =>
+          a + (ex.sets || []).filter((s: any) => s.completed).length, 0),
+        improvements: (log.improvementLines || []).slice(0, 3),
+      }));
+
+    res.json({ success: true, sessions });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ success: false, error: 'Server error' });
+  }
+});
+
 // ─── DELETE /user/reset ───────────────────────────────────────────────────────
 
 api.delete('/user/reset', async (_req, res) => {
@@ -893,6 +987,8 @@ api.delete('/user/reset', async (_req, res) => {
     res.status(500).json({ success: false, error: 'Reset failed' });
   }
 });
+
+
 
 // ──────────────────────────────────────────────────────────────────────────────
 

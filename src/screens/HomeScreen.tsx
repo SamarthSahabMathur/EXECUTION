@@ -5,9 +5,13 @@ import {
   ActivityIndicator, RefreshControl, Animated, Modal,
   TextInput, Platform, KeyboardAvoidingView,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL } from '../api/config';
+
+const CACHE_KEY = 'execution_home_cache_v1';
+
 
 const GOLD  = '#F5C518';
 const BG    = '#0A0A0A';
@@ -94,7 +98,8 @@ export default function HomeScreen({ navigation }: any) {
       if (!hadData) {
         setSlowMsg(false);
         setLoading(true);
-        slowTimer = setTimeout(() => setSlowMsg(true), 5000);
+        // Show cold-start message after 6s — Render free tier takes ~30s to wake
+        slowTimer = setTimeout(() => setSlowMsg(true), 6000);
       }
       const res  = await fetch(`${API_URL}/workout/today`);
       const json = await res.json().catch(() => ({}));
@@ -112,11 +117,26 @@ export default function HomeScreen({ navigation }: any) {
         setLast7Days(Array.isArray(json.last7Days) ? json.last7Days : []);
         setTotalStars(json.totalStars || 0);
         setTrophyCount(json.trophyCount || 0);
+        // Write to local cache — next cold open will feel instant
+        AsyncStorage.setItem(CACHE_KEY, JSON.stringify({
+          workout:         json.data,
+          nutrition:       json.nutrition,
+          lastSessionWins: json.lastSessionHighlights || [],
+          streak:          json.streak || 0,
+          bestStreak:      json.bestStreak || 0,
+          completedToday:  json.completedToday || false,
+          weeklyRate:      json.weeklyCompletionRate || 0,
+          last7Days:       json.last7Days || [],
+          totalStars:      json.totalStars || 0,
+          trophyCount:     json.trophyCount || 0,
+        })).catch(() => {});
       } else {
         navigation.replace('Setup');
       }
     } catch {
-      hadData ? setRefreshError(true) : setLoadError(true);
+      // Network failure — if we have cached data, keep showing it
+      if (!hadData) setLoadError(true);
+      else setRefreshError(true);
     } finally {
       if (slowTimer) clearTimeout(slowTimer);
       setLoading(false);
@@ -124,11 +144,40 @@ export default function HomeScreen({ navigation }: any) {
     }
   };
 
+
+  // Ping server on mount to pre-warm Render (fire and forget)
+  useEffect(() => {
+    fetch(`${API_URL}/health`).catch(() => {});
+  }, []);
+
+  // Load cache immediately on mount (makes app feel instant even with cold Render)
+  useEffect(() => {
+    AsyncStorage.getItem(CACHE_KEY)
+      .then(raw => {
+        if (!raw) return;
+        try {
+          const cached = JSON.parse(raw);
+          if (cached?.workout) {
+            setWorkout(cached.workout);
+            setNutrition(cached.nutrition);
+            setLastSessionWins(cached.lastSessionWins || []);
+            setStreak(cached.streak || 0);
+            setBestStreak(cached.bestStreak || 0);
+            setCompletedToday(cached.completedToday || false);
+            setWeeklyRate(cached.weeklyRate || 0);
+            setLast7Days(cached.last7Days || []);
+            setTotalStars(cached.totalStars || 0);
+            setTrophyCount(cached.trophyCount || 0);
+          }
+        } catch { /* corrupt cache — ignore, will be overwritten */ }
+      })
+      .catch(() => {});
+  }, []);
+
   useFocusEffect(useCallback(() => {
     setDailyQuote(randomQuote());
     fetchToday();
   }, []));
-
 
   const logBodyWeight = async () => {
     const w = parseFloat(bwInput);

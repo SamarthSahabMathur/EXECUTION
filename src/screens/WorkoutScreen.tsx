@@ -192,19 +192,30 @@ type Action =
 function workoutReducer(state: WorkoutState, action: Action): WorkoutState {
   switch (action.type) {
 
-    // ── SET_WEIGHT / SET_REPS (merged into UPDATE_SET) ────────────────────────
-    case 'UPDATE_SET':
+    // ── UPDATE_SET — with safe clamping for numeric fields ───────────────────
+    case 'UPDATE_SET': {
+      let safeValue = action.value;
+      // Clamp numeric inputs to sensible ranges (prevents progression engine corruption)
+      if (action.field === 'weight') {
+        const n = parseFloat(action.value);
+        if (!isNaN(n)) safeValue = String(Math.min(300, Math.max(0, n)));
+      } else if (action.field === 'reps') {
+        const n = parseInt(action.value, 10);
+        if (!isNaN(n)) safeValue = String(Math.min(100, Math.max(1, n)));
+      }
       return {
         ...state,
         exercises: state.exercises.map((ex, i) =>
           i !== action.exIdx ? ex : {
             ...ex,
             sets: ex.sets.map((s, j) =>
-              j !== action.setIdx ? s : { ...s, [action.field]: action.value }
+              j !== action.setIdx ? s : { ...s, [action.field]: safeValue }
             ),
           }
         ),
       };
+    }
+
 
     // ── COMPLETE_SET (toggle) — also starts the rest timer ───────────────────
     case 'TOGGLE_COMPLETE': {
@@ -456,7 +467,29 @@ export default function WorkoutScreen({ route, navigation }: any) {
     return doneAnims.current[key];
   };
 
+  // ── Navigation guard — warn before leaving an in-progress workout ───────────
+  useEffect(() => {
+    const hasStarted = state.exercises.some(ex => ex.sets.some(s => s.completed));
+    if (!hasStarted) return;
+
+    const unsubscribe = navigation.addListener('beforeRemove', (e: any) => {
+      // Allow if we just finished the workout (success modal is open)
+      if (state.showModal) return;
+      e.preventDefault();
+      Alert.alert(
+        'Leave workout?',
+        'You have completed sets. If you leave now, your progress will not be saved.',
+        [
+          { text: 'Stay',  style: 'cancel',      onPress: () => {} },
+          { text: 'Leave', style: 'destructive',  onPress: () => navigation.dispatch(e.data.action) },
+        ]
+      );
+    });
+    return unsubscribe;
+  }, [state.exercises, state.showModal, navigation]);
+
   // ── Timer countdown effect ───────────────────────────────────────────────
+
   useEffect(() => {
     if (!state.restTimer || state.restTimer.paused || state.restTimer.left <= 0) return;
     const t = setTimeout(() => dispatch({ type: 'TICK_TIMER' }), 1000);
