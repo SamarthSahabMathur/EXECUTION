@@ -523,3 +523,11 @@ mongoose.connect(MONGODB_URI)
     console.error('MongoDB connection error:', err);
     process.exit(1);
   });
+app.delete('/api/user/reset', async (req, res) => {
+  try {
+    await User.deleteMany({}); // or deleteOne if single user
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false });
+  }
+});
