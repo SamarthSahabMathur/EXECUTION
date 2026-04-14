@@ -1,3 +1,15 @@
+/**
+ * workoutEngine.js — Fixed
+ *
+ * BUG 1 FIXED: buildDayPlan fill-rest pass added ANY pool exercise (even wrong
+ *   muscle groups). Now extras are filtered to targetGroups only.
+ *
+ * BUG 2 FIXED: enrichExercise was appending trainingFocus to the exercise ID
+ *   (e.g. "sq_Hypertrophy"). This made every ID unstable — changing focus broke
+ *   all historical lookups, progression tracking, and poor-streak detection.
+ *   IDs are now stable: raw.id only.
+ */
+
 function ex(id, name, muscleGroup, tags = []) {
   return { id, name, muscleGroup, tags };
 }
@@ -84,41 +96,57 @@ function byEquipment(exercises, equipment) {
 }
 
 function pickByGroup(pool, group, used) {
-  const c = pool.filter((e) => e.muscleGroup === group && !used.has(e.id));
-  if (!c.length) return null;
-  const x = c[0];
+  const candidates = pool.filter((e) => e.muscleGroup === group && !used.has(e.id));
+  if (!candidates.length) return null;
+  const x = candidates[0];
   used.add(x.id);
   return x;
 }
 
-function templateForDays(daysPerWeek) {
-  const d = Math.max(2, Math.min(6, daysPerWeek || 3));
-  if (d <= 3) return ['Full Body', 'Upper', 'Lower'];
-  if (d === 4) return ['Upper', 'Lower', 'Upper', 'Lower'];
-  if (d === 5) return ['Push', 'Pull', 'Legs', 'Upper', 'Lower'];
-  return ['Push', 'Pull', 'Legs', 'Push', 'Pull', 'Legs'];
-}
+/**
+ * Day group map — defines which muscle groups belong to each day type.
+ * Used both for primary picks AND for filtering the extras pass.
+ */
+const DAY_GROUPS = {
+  Push: ['Chest', 'Shoulders', 'Arms'],
+  Pull: ['Back', 'Arms', 'Core'],
+  Legs: ['Legs', 'Core'],
+  Lower: ['Legs', 'Core'],
+  Upper: ['Chest', 'Back', 'Shoulders', 'Arms'],
+  'Full Body': ['Legs', 'Chest', 'Back', 'Shoulders', 'Core', 'Arms'],
+};
 
+/**
+ * FIX 1: extras pass now filters to targetGroups — no more off-day muscle bleed.
+ */
 function buildDayPlan(dayName, pool) {
   const used = new Set();
   const list = [];
-  const pushGroups = ['Chest', 'Shoulders', 'Arms'];
-  const pullGroups = ['Back', 'Arms', 'Core'];
-  const legGroups = ['Legs', 'Core'];
+  const targetGroups = DAY_GROUPS[dayName] || DAY_GROUPS['Full Body'];
 
-  if (dayName === 'Push') pushGroups.forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
-  else if (dayName === 'Pull') pullGroups.forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
-  else if (dayName === 'Legs' || dayName === 'Lower') legGroups.forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
-  else if (dayName === 'Upper') ['Chest', 'Back', 'Shoulders', 'Arms'].forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
-  else ['Legs', 'Chest', 'Back', 'Shoulders', 'Core', 'Arms'].forEach((g) => { const p = pickByGroup(pool, g, used); if (p) list.push(p); });
+  // Pass 1: one exercise per target muscle group
+  targetGroups.forEach((g) => {
+    const p = pickByGroup(pool, g, used);
+    if (p) list.push(p);
+  });
 
-  for (const e of pool) {
+  // Pass 2: fill remaining slots — ONLY from the same target groups
+  const extras = pool.filter(
+    (e) => targetGroups.includes(e.muscleGroup) && !used.has(e.id)
+  );
+  for (const e of extras) {
     if (list.length >= 8) break;
-    if (!used.has(e.id)) list.push(e);
+    list.push(e);
+    used.add(e.id);
   }
+
   return list;
 }
 
+/**
+ * FIX 2: ID is now raw.id only — stable across focus/level changes.
+ * trainingFocus no longer poisons the exercise identity.
+ */
 function enrichExercise(raw, body, repRange, setCount) {
   const bw = Number(body.weight) || 70;
   const factorByGroup = {
@@ -133,14 +161,23 @@ function enrichExercise(raw, body, repRange, setCount) {
   const tw = raw.tags.includes('bodyweight') || raw.muscleGroup === 'Core'
     ? 0
     : baseWeight(bw, factor, body.experienceLevel);
+
   return {
-    id: `${raw.id}_${body.trainingFocus || 'focus'}`,
+    id: raw.id,           // ← stable; no focus suffix
     name: raw.name,
     muscleGroup: raw.muscleGroup,
     repRange,
     targetWeight: tw,
     targetSets: Math.max(1, setCount),
   };
+}
+
+function templateForDays(daysPerWeek) {
+  const d = Math.max(2, Math.min(6, daysPerWeek || 3));
+  if (d <= 3) return ['Full Body', 'Upper', 'Lower'];
+  if (d === 4) return ['Upper', 'Lower', 'Upper', 'Lower'];
+  if (d === 5) return ['Push', 'Pull', 'Legs', 'Upper', 'Lower'];
+  return ['Push', 'Pull', 'Legs', 'Push', 'Pull', 'Legs'];
 }
 
 function generateRoutine(body) {

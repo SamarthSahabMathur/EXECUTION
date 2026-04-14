@@ -1,3 +1,17 @@
+/**
+ * server.js — Fixed
+ *
+ * BUG 1 FIXED: applyWeeklyProgression was being called in POST /workout/log
+ *   while maybeAdvanceWeeklyProgression was already being called in
+ *   GET /workout/today. Two separate progression algorithms ran on every
+ *   workout, producing unrealistic weight jumps and conflicting deload signals.
+ *   applyWeeklyProgression call is now removed entirely.
+ *
+ * BUG 2 FIXED: workoutLogs had no cap and would grow indefinitely,
+ *   bloating the DB document on every save. A rolling 90-log cap is now
+ *   applied before saving (keeps ~3 months of daily training history).
+ */
+
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -8,7 +22,7 @@ const { generateRoutine } = require('./workoutEngine');
 const {
   maybeAdvanceWeeklyProgression,
   isoWeekKeyUTC,
-  applyWeeklyProgression,
+  // applyWeeklyProgression is intentionally NOT imported — removed in weeklyProgression.js fix
 } = require('./weeklyProgression');
 const {
   restGuidanceFromRepRange,
@@ -23,6 +37,9 @@ const {
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/execution';
 
+/** Max workout log entries to keep per user (rolling window). */
+const MAX_WORKOUT_LOGS = 90;
+
 function todayKey() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -31,7 +48,6 @@ function parseDay(s) {
   return new Date(`${s}T12:00:00.000Z`).getTime();
 }
 
-/** Whole calendar days between prev (YYYY-MM-DD) and next (YYYY-MM-DD). */
 function daysBetween(prev, next) {
   if (!prev || !next) return null;
   return Math.round((parseDay(next) - parseDay(prev)) / 86400000);
@@ -53,26 +69,16 @@ function totalsFromExercise(ex) {
 function computeImprovements(lastWorkout, currentExercises) {
   const improvements = [];
   const lastById = new Map((lastWorkout || []).map((e) => [e.id, e]));
-
   for (const cur of currentExercises || []) {
     const prev = lastById.get(cur.id);
     if (!prev) continue;
     const a = totalsFromExercise(prev);
     const b = totalsFromExercise(cur);
     if (b.repSum > a.repSum) {
-      improvements.push({
-        type: 'reps',
-        exerciseName: cur.name,
-        delta: b.repSum - a.repSum,
-      });
+      improvements.push({ type: 'reps', exerciseName: cur.name, delta: b.repSum - a.repSum });
     }
     if (b.maxW > a.maxW + 0.001) {
-      const d = Math.round((b.maxW - a.maxW) * 10) / 10;
-      improvements.push({
-        type: 'weight',
-        exerciseName: cur.name,
-        delta: d,
-      });
+      improvements.push({ type: 'weight', exerciseName: cur.name, delta: Math.round((b.maxW - a.maxW) * 10) / 10 });
     }
   }
   return improvements;
@@ -130,10 +136,7 @@ function lastSetsForExerciseFromLogs(logs, exerciseId) {
   for (let i = (logs || []).length - 1; i >= 0; i--) {
     const hit = (logs[i].exercises || []).find((e) => e.id === exerciseId);
     if (hit && Array.isArray(hit.sets)) {
-      return hit.sets.map((s) => ({
-        weight: Number(s.weight) || 0,
-        reps: Number(s.reps) || 0,
-      }));
+      return hit.sets.map((s) => ({ weight: Number(s.weight) || 0, reps: Number(s.reps) || 0 }));
     }
   }
   return [];
@@ -158,7 +161,6 @@ function hitsTopRepRangeFromPayload(ex) {
   return (ex.sets || []).some((s) => s.completed && (Number(s.reps) || 0) >= maxR);
 }
 
-/** Human-readable wins from the most recently logged session (vs the one before). O(1) extra work on read. */
 function buildLastSessionHighlightStrings(user) {
   const logs = user.workoutLogs || [];
   if (logs.length < 2) return [];
@@ -214,13 +216,15 @@ app.use(express.json());
 
 const api = express.Router();
 
+// ─── POST /user/setup ─────────────────────────────────────────────────────────
+
 api.post('/user/setup', async (req, res) => {
   try {
     const body = req.body || {};
     const routine = generateRoutine(body);
+    const weekKey = isoWeekKeyUTC(new Date());
 
     let user = await getSingletonUser();
-    const weekKey = isoWeekKeyUTC(new Date());
     if (!user) {
       user = new User({
         ...body,
@@ -264,6 +268,8 @@ api.post('/user/setup', async (req, res) => {
   }
 });
 
+// ─── GET /workout/today ───────────────────────────────────────────────────────
+
 api.get('/workout/today', async (req, res) => {
   try {
     const user = await getSingletonUser();
@@ -271,12 +277,12 @@ api.get('/workout/today', async (req, res) => {
       return res.json({ success: false, needsSetup: true });
     }
 
+    // Single progression system — advances weights for any completed weeks
     const nowWeek = isoWeekKeyUTC(new Date());
     maybeAdvanceWeeklyProgression(user, nowWeek);
     user.markModified('routine');
 
     resetNutritionIfNewDay(user);
-
     const t = todayKey();
     user.completedToday = user.lastWorkoutDate === t;
     await user.save();
@@ -290,10 +296,7 @@ api.get('/workout/today', async (req, res) => {
 
     res.json({
       success: true,
-      data: {
-        dayName: dayPlan.dayName,
-        exercises,
-      },
+      data: { dayName: dayPlan.dayName, exercises },
       nutrition: buildNutritionPayload(user),
       streak: user.streak || 0,
       bestStreak: user.bestStreak || 0,
@@ -303,10 +306,7 @@ api.get('/workout/today', async (req, res) => {
       last7Days,
       lastSessionHighlights: buildLastSessionHighlightStrings(user),
       lastSessionCoachNotes: lastLog
-        ? {
-            deloadFeedback: lastLog.deloadFeedback || [],
-            recoveryHint: lastLog.recoveryHint || '',
-          }
+        ? { deloadFeedback: lastLog.deloadFeedback || [], recoveryHint: lastLog.recoveryHint || '' }
         : null,
     });
   } catch (e) {
@@ -314,6 +314,8 @@ api.get('/workout/today', async (req, res) => {
     res.status(500).json({ success: false, error: 'Server error' });
   }
 });
+
+// ─── POST /workout/log ────────────────────────────────────────────────────────
 
 api.post('/workout/log', async (req, res) => {
   try {
@@ -332,18 +334,18 @@ api.post('/workout/log', async (req, res) => {
     const prevDate = user.lastWorkoutDate || '';
     const lastSnap = Array.isArray(user.lastWorkout)
       ? user.lastWorkout.map((e) => ({
-          id: e.id,
-          name: e.name,
-          muscleGroup: e.muscleGroup,
-          repRange: e.repRange,
-          targetWeight: e.targetWeight,
-          targetSets: e.targetSets,
-          sets: (e.sets || []).map((s) => ({
-            weight: Number(s.weight) || 0,
-            reps: Number(s.reps) || 0,
-            completed: !!s.completed,
-          })),
-        }))
+        id: e.id,
+        name: e.name,
+        muscleGroup: e.muscleGroup,
+        repRange: e.repRange,
+        targetWeight: e.targetWeight,
+        targetSets: e.targetSets,
+        sets: (e.sets || []).map((s) => ({
+          weight: Number(s.weight) || 0,
+          reps: Number(s.reps) || 0,
+          completed: !!s.completed,
+        })),
+      }))
       : [];
 
     const normalized = exercises.map((ex) => {
@@ -365,25 +367,21 @@ api.post('/workout/log', async (req, res) => {
       };
     });
 
-    const improvements = [
-      ...computeImprovements(lastSnap, exercises),
-      ...computeStrengthPeaks(user, normalized),
-    ];
+    const improvements = [...computeImprovements(lastSnap, exercises), ...computeStrengthPeaks(user, normalized)];
     const improvementLines = improvements.map(formatSummaryLine).filter(Boolean);
 
     const deloadResult = updatePoorStreaksAndMaybeDeload(user, lastSnap, normalized);
     const hadDeload = (deloadResult.deloads || []).length > 0;
     const dropAny = sessionHasAnyDrop(lastSnap, normalized);
-    const recoveryHint =
-      dropAny && !hadDeload ? '⚠️ Performance slightly down today — focus on recovery.' : null;
+    const recoveryHint = dropAny && !hadDeload ? '⚠️ Performance slightly down today — focus on recovery.' : null;
     const deloadFeedback = (deloadResult.deloads || []).map(
-      (d) =>
-        `⚠️ Recovery applied for ${d.exerciseName}. We've reduced load to help you bounce back stronger.`
+      (d) => `⚠️ Recovery applied for ${d.exerciseName}. We've reduced load to help you bounce back stronger.`
     );
 
     user.markModified('routine');
     user.markModified('exercisePoorStreaks');
 
+    // Streak logic
     let newStreak = user.streak || 0;
     if (!prevDate) {
       newStreak = 1;
@@ -412,11 +410,16 @@ api.post('/workout/log', async (req, res) => {
       recoveryHint: recoveryHint || '',
     });
 
-    applyWeeklyProgression(user);
-    user.markModified('routine');
+    // FIX 2: cap log array to prevent unbounded document growth
+    if (user.workoutLogs.length > MAX_WORKOUT_LOGS) {
+      user.workoutLogs = user.workoutLogs.slice(-MAX_WORKOUT_LOGS);
+    }
+    user.markModified('workoutLogs');
+
+    // FIX 1: applyWeeklyProgression removed — maybeAdvanceWeeklyProgression
+    // in GET /workout/today is the single progression system.
 
     console.log('[EVENT] workout_completed');
-
     await user.save();
 
     res.json({
@@ -433,12 +436,12 @@ api.post('/workout/log', async (req, res) => {
   }
 });
 
+// ─── POST /nutrition/quick ────────────────────────────────────────────────────
+
 api.post('/nutrition/quick', async (req, res) => {
   try {
     const user = await getSingletonUser();
-    if (!user) {
-      return res.status(400).json({ success: false, error: 'No profile' });
-    }
+    if (!user) return res.status(400).json({ success: false, error: 'No profile' });
     resetNutritionIfNewDay(user);
     const add = Number(req.body?.addProteinGrams);
     if (Number.isFinite(add) && add !== 0) {
@@ -455,12 +458,12 @@ api.post('/nutrition/quick', async (req, res) => {
   }
 });
 
+// ─── GET /progress/summary ────────────────────────────────────────────────────
+
 api.get('/progress/summary', async (req, res) => {
   try {
     const user = await getSingletonUser();
-    if (!user) {
-      return res.status(404).json({ success: false, needsSetup: true, error: 'No user profile' });
-    }
+    if (!user) return res.status(404).json({ success: false, needsSetup: true, error: 'No user profile' });
     const logs = user.workoutLogs || [];
     const weeklyCompletionRate = calcWeeklyCompletionRate(logs, user.daysPerWeek);
     const last7Days = buildLast7Days(logs);
@@ -480,12 +483,12 @@ api.get('/progress/summary', async (req, res) => {
   }
 });
 
+// ─── GET /progress ────────────────────────────────────────────────────────────
+
 api.get('/progress', async (req, res) => {
   try {
     const user = await getSingletonUser();
-    if (!user) {
-      return res.json({ success: true, data: {}, totalSessions: 0 });
-    }
+    if (!user) return res.json({ success: true, data: {}, totalSessions: 0 });
     const data = buildProgressSummary(user.workoutLogs);
     const totalSessions = (user.workoutLogs || []).length;
     res.json({ success: true, data, totalSessions });
@@ -494,6 +497,8 @@ api.get('/progress', async (req, res) => {
     res.status(500).json({ success: false, error: 'Server error' });
   }
 });
+
+// ─── DELETE /user/reset ───────────────────────────────────────────────────────
 
 api.delete('/user/reset', async (_req, res) => {
   try {
@@ -507,11 +512,10 @@ api.delete('/user/reset', async (_req, res) => {
 
 app.use('/api', api);
 
-mongoose
-  .connect(MONGODB_URI)
+mongoose.connect(MONGODB_URI)
   .then(() => {
     app.listen(PORT, () => {
-      console.log(`MongoDB connected`);
+      console.log('MongoDB connected');
       console.log(`Backend on http://localhost:${PORT}`);
     });
   })

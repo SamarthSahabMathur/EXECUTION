@@ -1,5 +1,13 @@
 /**
- * Rule-based coach helpers: rest targets, RPE-lite bumps, deload streaks, nutrition, strength peaks.
+ * coachLogic.js — Fixed
+ *
+ * BUG FIXED: weeklyBumpKg returned STEP_NORMAL * 2 (5 kg) when effort was 'easy'.
+ *   A 5 kg jump per week is dangerous and unrealistic for most exercises —
+ *   especially isolation work like curls or lateral raises. The safe ceiling
+ *   for an easy session is one normal step (2.5 kg). Only genuinely elite
+ *   compound movements can sustain more, and they would be flagged by the
+ *   coach explicitly, not by a generic effort label.
+ *   FIX: easy effort now returns STEP_NORMAL (2.5 kg) instead of STEP_NORMAL * 2.
  */
 
 const STEP_NORMAL = 2.5;
@@ -18,10 +26,7 @@ function restGuidanceFromRepRange(repRange) {
 
 function detailStats(ex) {
   const sets = ex.sets || [];
-  let repSum = 0;
-  let maxR = 0;
-  let maxW = 0;
-  let n = 0;
+  let repSum = 0, maxR = 0, maxW = 0, n = 0;
   for (const s of sets) {
     if (!s.completed) continue;
     const r = Number(s.reps) || 0;
@@ -41,7 +46,6 @@ function normalizeEffort(raw) {
   return 'challenging';
 }
 
-/** Consecutive-session performance drop (same exercise). */
 function isSessionDrop(prevEx, curEx) {
   if (!prevEx) return false;
   const a = detailStats(prevEx);
@@ -81,12 +85,7 @@ function getPoorEntry(user, id) {
   return row;
 }
 
-/**
- * Rule of three: three consecutive drops → local deload for that lift only.
- * @returns {{ deloads: { exerciseId: string, exerciseName: string }[] }}
- */
 function updatePoorStreaksAndMaybeDeload(user, lastSnap, normalized) {
-  /** @type {{ exerciseId: string, exerciseName: string }[]} */
   const deloads = [];
   const prevById = new Map((lastSnap || []).map((e) => [e.id, e]));
   for (const cur of normalized || []) {
@@ -107,7 +106,6 @@ function updatePoorStreaksAndMaybeDeload(user, lastSnap, normalized) {
   return { deloads };
 }
 
-/** True if any exercise regressed vs previous session (same ids). */
 function sessionHasAnyDrop(lastSnap, normalized) {
   const prevById = new Map((lastSnap || []).map((e) => [e.id, e]));
   for (const cur of normalized || []) {
@@ -132,9 +130,6 @@ function maxHistoricalWeightForId(user, exerciseId, excludeLastLog) {
   return m;
 }
 
-/**
- * @returns {object[]} improvement rows including optional type 'peak'
- */
 function computeStrengthPeaks(user, normalized) {
   const out = [];
   if (!user.workoutLogs || user.workoutLogs.length === 0) return out;
@@ -186,13 +181,18 @@ function buildNutritionPayload(user) {
   };
 }
 
-/** Weekly bump when avg reps at/above max of rep range (conservative if mixed signals). */
+/**
+ * FIX: 'easy' now returns STEP_NORMAL (2.5 kg), not STEP_NORMAL * 2 (5 kg).
+ * A 5 kg weekly jump is dangerous for isolation exercises and unrealistic
+ * even for most compound lifts. The correct trainer response to an easy
+ * session is one normal progression step, not two.
+ */
 function weeklyBumpKg(efforts, anyGrind) {
   if (anyGrind) return 0;
   const list = (efforts || []).map((e) => normalizeEffort(e)).filter(Boolean);
   if (!list.length) return STEP_NORMAL;
   if (list.includes('max')) return 1.25;
-  if (list.includes('easy')) return STEP_NORMAL * 2;
+  if (list.includes('easy')) return STEP_NORMAL; // was STEP_NORMAL * 2 — too aggressive
   return STEP_NORMAL;
 }
 

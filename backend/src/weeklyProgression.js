@@ -1,10 +1,28 @@
 /**
- * ISO week (UTC) + weekly progression into routine.targetWeight (coach rules + RPE-lite).
+ * weeklyProgression.js — Fixed
+ *
+ * BUG 1 FIXED: applyWeeklyProgression was declared AFTER module.exports and
+ *   exported alongside maybeAdvanceWeeklyProgression. This created two live
+ *   progression systems that both ran on every workout:
+ *     - maybeAdvanceWeeklyProgression → called in GET /workout/today
+ *     - applyWeeklyProgression        → called in POST /workout/log
+ *   Double-advancing weights caused unrealistic load jumps and made the
+ *   deload logic fight itself.
+ *
+ *   FIX: applyWeeklyProgression is removed from this file entirely.
+ *   The single source of truth is maybeAdvanceWeeklyProgression, which
+ *   uses proper ISO-week boundaries and the full log history.
+ *   server.js must also stop calling applyWeeklyProgression (see server.js fix).
+ *
+ * BUG 2 FIXED: module.exports now appears at the bottom of the file so the
+ *   exported surface is immediately obvious and doesn't rely on hoisting.
  */
 
 const { weeklyBumpKg, roundHalf, normalizeEffort } = require('./coachLogic');
 
-/** Thursday 00:00 UTC of the ISO week that contains calendar day `d` (UTC). */
+// ─── ISO WEEK UTILITIES ───────────────────────────────────────────────────────
+
+/** Thursday 00:00 UTC of the ISO week containing calendar day `d` (UTC). */
 function thursdayOfWeekUTC(d) {
   const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   const day = t.getUTCDay() || 7;
@@ -13,9 +31,7 @@ function thursdayOfWeekUTC(d) {
   return thu;
 }
 
-/**
- * ISO week-year + week number (UTC), e.g. "2026-W01".
- */
+/** ISO week-year + week number (UTC), e.g. "2026-W01". */
 function isoWeekKeyUTC(d = new Date()) {
   const thu = thursdayOfWeekUTC(d);
   const isoY = thu.getUTCFullYear();
@@ -52,6 +68,8 @@ function nextIsoWeekKey(key) {
   return isoWeekKeyUTC(mon);
 }
 
+// ─── PROGRESSION CORE ────────────────────────────────────────────────────────
+
 function aggregateWeekLogs(workoutLogs, weekKey) {
   /** @type {Map<string, { repSum: number; setCount: number; efforts: string[]; anyGrind: boolean }>} */
   const byId = new Map();
@@ -61,8 +79,7 @@ function aggregateWeekLogs(workoutLogs, weekKey) {
     for (const ex of log.exercises || []) {
       const id = ex.id;
       if (!id) continue;
-      let repSum = 0;
-      let setCount = 0;
+      let repSum = 0, setCount = 0;
       for (const s of ex.sets || []) {
         if (!s.completed) continue;
         repSum += Number(s.reps) || 0;
@@ -81,10 +98,6 @@ function aggregateWeekLogs(workoutLogs, weekKey) {
   return byId;
 }
 
-/**
- * @param {import('mongoose').Document} user
- * @param {string} weekKey
- */
 function applyProgressionFromWeekLogs(user, weekKey) {
   const stats = aggregateWeekLogs(user.workoutLogs, weekKey);
   if (!stats.size) return;
@@ -108,7 +121,6 @@ function applyProgressionFromWeekLogs(user, weekKey) {
         if (add > 0) next = tw + add;
       } else if (avgReps < minR) {
         next = tw - 2.5;
-        // Slight weekly volume trim when performance is below target range.
         ex.targetSets = Math.max(1, (Number(ex.targetSets) || 3) - 1);
       }
 
@@ -119,13 +131,17 @@ function applyProgressionFromWeekLogs(user, weekKey) {
   }
 }
 
+/**
+ * Advances progression for every completed-but-not-yet-processed week
+ * between the last recorded pending key and the current week.
+ * Called once per GET /workout/today so it catches up across rest days.
+ */
 function maybeAdvanceWeeklyProgression(user, nowKey) {
   let pending = user.progressionPendingWeekKey;
   if (!pending || typeof pending !== 'string') {
     user.progressionPendingWeekKey = nowKey;
     return;
   }
-
   while (pending < nowKey) {
     applyProgressionFromWeekLogs(user, pending);
     pending = nextIsoWeekKey(pending);
@@ -133,57 +149,12 @@ function maybeAdvanceWeeklyProgression(user, nowKey) {
   }
 }
 
+// ─── EXPORTS (at the bottom so the full module is visible at a glance) ───────
+
 module.exports = {
   isoWeekKeyUTC,
   nextIsoWeekKey,
   maybeAdvanceWeeklyProgression,
-  applyWeeklyProgression,
+  // applyWeeklyProgression intentionally NOT exported —
+  // it was a duplicate system causing double weight bumps.
 };
-
-/**
- * Lightweight rolling weekly progression using recent workout logs.
- * Called after each completed workout log.
- */
-function applyWeeklyProgression(user) {
-  const logs = user.workoutLogs || [];
-  const routine = user.routine || [];
-  if (logs.length < 2 || !routine.length) return user;
-
-  const recent = logs.slice(-7);
-  const exerciseStats = {};
-
-  for (const log of recent) {
-    for (const ex of log.exercises || []) {
-      if (!exerciseStats[ex.id]) {
-        exerciseStats[ex.id] = { reps: [], weight: [] };
-      }
-      const done = (ex.sets || []).filter((s) => s.completed);
-      if (!done.length) continue;
-      const avgReps = done.reduce((a, s) => a + (Number(s.reps) || 0), 0) / done.length;
-      const maxWeight = done.reduce((m, s) => Math.max(m, Number(s.weight) || 0), 0);
-      exerciseStats[ex.id].reps.push(avgReps);
-      exerciseStats[ex.id].weight.push(maxWeight);
-    }
-  }
-
-  for (const day of routine) {
-    for (const ex of day.exercises || []) {
-      const stats = exerciseStats[ex.id];
-      if (!stats || !stats.reps.length) continue;
-
-      const avgReps = stats.reps.reduce((a, b) => a + b, 0) / stats.reps.length;
-      const minRep = Number(ex.repRange?.[0]) || 6;
-      const maxRep = Number(ex.repRange?.[1]) || 12;
-
-      if ((Number(ex.targetWeight) || 0) <= 0) continue;
-
-      if (avgReps >= maxRep) {
-        ex.targetWeight = roundHalf((Number(ex.targetWeight) || 0) + 2.5);
-      } else if (avgReps < minRep) {
-        ex.targetWeight = roundHalf((Number(ex.targetWeight) || 0) * 0.95);
-        ex.targetSets = Math.max(1, (Number(ex.targetSets) || 3) - 1);
-      }
-    }
-  }
-  return user;
-}
