@@ -1,22 +1,19 @@
 // @ts-nocheck
 /**
- * WorkoutScreen.tsx — Full Feature Set
+ * WorkoutScreen.tsx — useReducer Architecture
  *
- * NEW vs previous version:
- *  ✅ Rest timer: pause/resume, shows exercise name + set number
- *  ✅ Add exercise modal (filtered by day type)
- *  ✅ Remove exercise (X button per card)
- *  ✅ Warm-up set generator (40/60/80% of working weight)
- *  ✅ Plateau warning badge (from backend data)
- *  ✅ Quick session notes
- *  ✅ Finish confirmation modal
- *  ✅ Removed 60% completion restriction
- *  ✅ Motivational quote shown at session start
- *  ✅ Light AI coach tip in success modal (rule-based)
- *  ✅ Animated DONE button
+ * All mutable workout state is managed through a SINGLE reducer:
+ *   [state, dispatch] = useReducer(workoutReducer, initialState)
+ *
+ * Benefits over scattered useState:
+ *  ✅ One place to read all state
+ *  ✅ One place where state transitions are defined
+ *  ✅ No stale-closure bugs in effects
+ *  ✅ Every action is explicit and named
+ *  ✅ Easy to add future features without touching existing logic
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useReducer, useEffect, useRef, useCallback, useState } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, TextInput,
   TouchableOpacity, Modal, Platform, KeyboardAvoidingView,
@@ -33,7 +30,9 @@ const CARD  = '#111';
 const GREEN = '#4CAF50';
 const AMBER = '#FFB74D';
 
-// ── Motivational Quotes ───────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// MOTIVATIONAL QUOTES
+// ─────────────────────────────────────────────────────────────────────────────
 
 const QUOTES = [
   'Discipline beats motivation every time.',
@@ -44,52 +43,48 @@ const QUOTES = [
   'Every rep is a vote for the person you want to become.',
   'Get comfortable being uncomfortable.',
   'Strong is not a look. It is a decision.',
-  'You do not find the will to win. You build it.',
   'Champions train. Losers complain.',
+  'Show up. Do the work. Repeat.',
 ];
 
-function randomQuote() {
-  return QUOTES[Math.floor(Math.random() * QUOTES.length)];
-}
+const randomQuote = () => QUOTES[Math.floor(Math.random() * QUOTES.length)];
 
-// ── Local Exercise Library (for Add Exercise modal) ───────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// LOCAL EXERCISE LIBRARY
+// ─────────────────────────────────────────────────────────────────────────────
 
 type ExDef = {
   id: string; name: string; muscleGroup: string;
-  isCompound: boolean; type: string[]; // 'push'|'pull'|'legs'|'upper'|'lower'
+  isCompound: boolean; type: string[];
 };
 
 const LOCAL_LIBRARY: ExDef[] = [
-  // PUSH
-  { id: 'bench',      name: 'Bench Press',          muscleGroup: 'Chest',     isCompound: true,  type: ['push', 'upper'] },
-  { id: 'incline_db', name: 'Incline DB Press',     muscleGroup: 'Chest',     isCompound: true,  type: ['push', 'upper'] },
-  { id: 'pushup',     name: 'Push-Up',              muscleGroup: 'Chest',     isCompound: true,  type: ['push', 'upper'] },
-  { id: 'cable_fly',  name: 'Cable Fly',            muscleGroup: 'Chest',     isCompound: false, type: ['push', 'upper'] },
-  { id: 'ohp',        name: 'Overhead Press',       muscleGroup: 'Shoulders', isCompound: true,  type: ['push', 'upper'] },
-  { id: 'lat_raise',  name: 'Lateral Raise',        muscleGroup: 'Shoulders', isCompound: false, type: ['push', 'upper'] },
-  { id: 'pushdown',   name: 'Tricep Pushdown',      muscleGroup: 'Arms',      isCompound: false, type: ['push', 'upper'] },
-  { id: 'skull_crusher', name: 'Skull Crusher',     muscleGroup: 'Arms',      isCompound: false, type: ['push', 'upper'] },
-  // PULL
-  { id: 'row',        name: 'Barbell Row',          muscleGroup: 'Back',      isCompound: true,  type: ['pull', 'upper'] },
-  { id: 'db_row',     name: 'One-Arm DB Row',       muscleGroup: 'Back',      isCompound: true,  type: ['pull', 'upper'] },
-  { id: 'lat_pulldown', name: 'Lat Pulldown',       muscleGroup: 'Back',      isCompound: true,  type: ['pull', 'upper'] },
-  { id: 'pullup',     name: 'Pull-Up',              muscleGroup: 'Back',      isCompound: true,  type: ['pull', 'upper'] },
-  { id: 'seated_row', name: 'Seated Cable Row',     muscleGroup: 'Back',      isCompound: true,  type: ['pull', 'upper'] },
-  { id: 'face_pull',  name: 'Face Pull',            muscleGroup: 'Shoulders', isCompound: false, type: ['pull', 'upper'] },
-  { id: 'curl',       name: 'DB Bicep Curl',        muscleGroup: 'Arms',      isCompound: false, type: ['pull', 'upper'] },
-  { id: 'hammer_curl',name: 'Hammer Curl',          muscleGroup: 'Arms',      isCompound: false, type: ['pull', 'upper'] },
-  // LEGS
-  { id: 'sq',         name: 'Back Squat',           muscleGroup: 'Legs',      isCompound: true,  type: ['legs', 'lower'] },
-  { id: 'deadlift',   name: 'Deadlift',             muscleGroup: 'Legs',      isCompound: true,  type: ['legs', 'lower'] },
-  { id: 'rdl',        name: 'Romanian Deadlift',    muscleGroup: 'Legs',      isCompound: true,  type: ['legs', 'lower'] },
-  { id: 'leg_press',  name: 'Leg Press',            muscleGroup: 'Legs',      isCompound: true,  type: ['legs', 'lower'] },
-  { id: 'split_sq',   name: 'Bulgarian Split Squat',muscleGroup: 'Legs',      isCompound: true,  type: ['legs', 'lower'] },
-  { id: 'leg_curl',   name: 'Leg Curl',             muscleGroup: 'Legs',      isCompound: false, type: ['legs', 'lower'] },
-  { id: 'leg_ext',    name: 'Leg Extension',        muscleGroup: 'Legs',      isCompound: false, type: ['legs', 'lower'] },
-  { id: 'calf_raise', name: 'Calf Raise',           muscleGroup: 'Legs',      isCompound: false, type: ['legs', 'lower'] },
-  // CORE
-  { id: 'plank',      name: 'Plank',                muscleGroup: 'Core',      isCompound: false, type: ['legs', 'lower', 'upper', 'push', 'pull'] },
-  { id: 'ab_wheel',   name: 'Ab Wheel Rollout',     muscleGroup: 'Core',      isCompound: false, type: ['legs', 'lower', 'upper', 'push', 'pull'] },
+  { id: 'bench',       name: 'Bench Press',           muscleGroup: 'Chest',     isCompound: true,  type: ['push','upper'] },
+  { id: 'incline_db',  name: 'Incline DB Press',      muscleGroup: 'Chest',     isCompound: true,  type: ['push','upper'] },
+  { id: 'pushup',      name: 'Push-Up',               muscleGroup: 'Chest',     isCompound: true,  type: ['push','upper'] },
+  { id: 'cable_fly',   name: 'Cable Fly',             muscleGroup: 'Chest',     isCompound: false, type: ['push','upper'] },
+  { id: 'ohp',         name: 'Overhead Press',        muscleGroup: 'Shoulders', isCompound: true,  type: ['push','upper'] },
+  { id: 'lat_raise',   name: 'Lateral Raise',         muscleGroup: 'Shoulders', isCompound: false, type: ['push','upper'] },
+  { id: 'pushdown',    name: 'Tricep Pushdown',       muscleGroup: 'Arms',      isCompound: false, type: ['push','upper'] },
+  { id: 'skull',       name: 'Skull Crusher',         muscleGroup: 'Arms',      isCompound: false, type: ['push','upper'] },
+  { id: 'row',         name: 'Barbell Row',           muscleGroup: 'Back',      isCompound: true,  type: ['pull','upper'] },
+  { id: 'db_row',      name: 'One-Arm DB Row',        muscleGroup: 'Back',      isCompound: true,  type: ['pull','upper'] },
+  { id: 'lat_pull',    name: 'Lat Pulldown',          muscleGroup: 'Back',      isCompound: true,  type: ['pull','upper'] },
+  { id: 'pullup',      name: 'Pull-Up',               muscleGroup: 'Back',      isCompound: true,  type: ['pull','upper'] },
+  { id: 'seated_row',  name: 'Seated Cable Row',      muscleGroup: 'Back',      isCompound: true,  type: ['pull','upper'] },
+  { id: 'face_pull',   name: 'Face Pull',             muscleGroup: 'Shoulders', isCompound: false, type: ['pull','upper'] },
+  { id: 'curl',        name: 'DB Bicep Curl',         muscleGroup: 'Arms',      isCompound: false, type: ['pull','upper'] },
+  { id: 'hammer_curl', name: 'Hammer Curl',           muscleGroup: 'Arms',      isCompound: false, type: ['pull','upper'] },
+  { id: 'sq',          name: 'Back Squat',            muscleGroup: 'Legs',      isCompound: true,  type: ['legs','lower'] },
+  { id: 'deadlift',    name: 'Deadlift',              muscleGroup: 'Legs',      isCompound: true,  type: ['legs','lower'] },
+  { id: 'rdl',         name: 'Romanian Deadlift',     muscleGroup: 'Legs',      isCompound: true,  type: ['legs','lower'] },
+  { id: 'leg_press',   name: 'Leg Press',             muscleGroup: 'Legs',      isCompound: true,  type: ['legs','lower'] },
+  { id: 'split_sq',    name: 'Bulgarian Split Squat', muscleGroup: 'Legs',      isCompound: true,  type: ['legs','lower'] },
+  { id: 'leg_curl',    name: 'Leg Curl',              muscleGroup: 'Legs',      isCompound: false, type: ['legs','lower'] },
+  { id: 'leg_ext',     name: 'Leg Extension',         muscleGroup: 'Legs',      isCompound: false, type: ['legs','lower'] },
+  { id: 'calf_raise',  name: 'Calf Raise',            muscleGroup: 'Legs',      isCompound: false, type: ['legs','lower'] },
+  { id: 'plank',       name: 'Plank',                 muscleGroup: 'Core',      isCompound: false, type: ['legs','lower','upper','push','pull'] },
+  { id: 'ab_wheel',    name: 'Ab Wheel Rollout',      muscleGroup: 'Core',      isCompound: false, type: ['legs','lower','upper','push','pull'] },
 ];
 
 function exercisesForDay(dayName: string): ExDef[] {
@@ -102,11 +97,13 @@ function exercisesForDay(dayName: string): ExDef[] {
   return LOCAL_LIBRARY;
 }
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// TYPES
+// ─────────────────────────────────────────────────────────────────────────────
 
-type SetType        = { weight: string; reps: string; completed: boolean };
-type PrevSet        = { weight: number; reps: number };
-type RestGuidance   = { label: string; secondsMin: number; secondsMax: number };
+type SetType      = { weight: string; reps: string; completed: boolean };
+type PrevSet      = { weight: number; reps: number };
+type RestGuidance = { label: string; secondsMin: number; secondsMax: number };
 
 type ExerciseType = {
   id: string; name: string; muscleGroup: string;
@@ -118,29 +115,234 @@ type ExerciseType = {
   plateauWarning?: boolean;
 };
 
-type RestTimerState = {
-  exerciseId: string;
-  exName: string;
-  setNum: number;
-  total: number;
-  left: number;
-  paused: boolean;
+type RestTimerData = {
+  exerciseId: string; exName: string;
+  setNum: number; total: number; left: number; paused: boolean;
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// STATE & ACTION TYPES
+// ─────────────────────────────────────────────────────────────────────────────
 
-function triggerHaptic(kind: 'impactMedium' | 'impactLight' | 'notificationSuccess') {
+type WorkoutState = {
+  // ── Core workout data ─────────────────────────────────────────────────────
+  exercises:   ExerciseType[];
+  sessionNote: string;
+  restSecById: Record<string, number>;
+  // ── Timer ─────────────────────────────────────────────────────────────────
+  restTimer:   RestTimerData | null;
+  restEditId:  string | null;
+  // ── UI toggles ────────────────────────────────────────────────────────────
+  showWarmup:       Record<string, boolean>;
+  addExModal:       boolean;
+  showFinishConfirm:boolean;
+  // ── Coach effort modal ─────────────────────────────────────────────────────
+  coachOpen:       boolean;
+  coachEffortById: Record<string, string>;
+  coachGrind:      boolean;
+  // ── Success modal ──────────────────────────────────────────────────────────
+  showModal:        boolean;
+  postLogLines:     string[];
+  newTrophies:      string[];
+  successStreak:    number;
+  userGoal:         string;
+  savedImprovements:any[];
+  sessionCoachNotes:{ deloads: string[]; recovery: string | null } | null;
+  // ── Notice (error) modal ────────────────────────────────────────────────────
+  notice: { title: string; message: string } | null;
+  // ── Async ──────────────────────────────────────────────────────────────────
+  saving: boolean;
+};
+
+type Action =
+  // Workout data
+  | { type: 'UPDATE_SET';      exIdx: number; setIdx: number; field: 'weight'|'reps'; value: string }
+  | { type: 'TOGGLE_COMPLETE'; exIdx: number; setIdx: number; restSec: number }
+  | { type: 'ADD_EXERCISE';    exercise: ExerciseType; restSec: number }
+  | { type: 'REMOVE_EXERCISE'; exIdx: number }
+  | { type: 'SET_NOTE';        value: string }
+  // Timer
+  | { type: 'TICK_TIMER' }
+  | { type: 'TOGGLE_PAUSE' }
+  | { type: 'STOP_TIMER' }
+  | { type: 'SET_REST_SEC'; exerciseId: string; sec: number }
+  // UI
+  | { type: 'TOGGLE_WARMUP';      exerciseId: string }
+  | { type: 'SET_ADD_EX_MODAL';   open: boolean }
+  | { type: 'SET_FINISH_CONFIRM'; open: boolean }
+  | { type: 'SET_REST_EDIT';      exerciseId: string | null }
+  // Coach modal
+  | { type: 'OPEN_COACH';       initEffort: Record<string, string> }
+  | { type: 'CLOSE_COACH' }
+  | { type: 'SET_COACH_EFFORT'; exerciseId: string; effort: string }
+  | { type: 'TOGGLE_GRIND' }
+  // Save lifecycle
+  | { type: 'SET_SAVING'; saving: boolean }
+  | { type: 'SHOW_SUCCESS';
+      postLogLines: string[]; newTrophies: string[];
+      streak: number; goal: string; improvements: any[]; coachNotes: any }
+  | { type: 'CLOSE_MODAL' }
+  | { type: 'SET_NOTICE'; notice: WorkoutState['notice'] }
+  ;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// REDUCER  — The single control room for all state transitions
+// ─────────────────────────────────────────────────────────────────────────────
+
+function workoutReducer(state: WorkoutState, action: Action): WorkoutState {
+  switch (action.type) {
+
+    // ── SET_WEIGHT / SET_REPS (merged into UPDATE_SET) ────────────────────────
+    case 'UPDATE_SET':
+      return {
+        ...state,
+        exercises: state.exercises.map((ex, i) =>
+          i !== action.exIdx ? ex : {
+            ...ex,
+            sets: ex.sets.map((s, j) =>
+              j !== action.setIdx ? s : { ...s, [action.field]: action.value }
+            ),
+          }
+        ),
+      };
+
+    // ── COMPLETE_SET (toggle) — also starts the rest timer ───────────────────
+    case 'TOGGLE_COMPLETE': {
+      const exercises = state.exercises.map((ex, i) =>
+        i !== action.exIdx ? ex : {
+          ...ex,
+          sets: ex.sets.map((s, j) =>
+            j !== action.setIdx ? s : { ...s, completed: !s.completed }
+          ),
+        }
+      );
+      const targetEx  = exercises[action.exIdx];
+      const nowDone   = targetEx.sets[action.setIdx].completed;
+      return {
+        ...state,
+        exercises,
+        restTimer: nowDone
+          ? { exerciseId: targetEx.id, exName: targetEx.name,
+              setNum: action.setIdx + 1,
+              total: action.restSec, left: action.restSec, paused: false }
+          : state.restTimer,
+      };
+    }
+
+    // ── ADD_EXERCISE ──────────────────────────────────────────────────────────
+    case 'ADD_EXERCISE':
+      return {
+        ...state,
+        exercises:   [...state.exercises, action.exercise],
+        restSecById: { ...state.restSecById, [action.exercise.id]: action.restSec },
+        addExModal:  false,
+      };
+
+    // ── REMOVE_EXERCISE ───────────────────────────────────────────────────────
+    case 'REMOVE_EXERCISE':
+      return {
+        ...state,
+        exercises: state.exercises.filter((_, i) => i !== action.exIdx),
+      };
+
+    // ── SET_NOTES ─────────────────────────────────────────────────────────────
+    case 'SET_NOTE':
+      return { ...state, sessionNote: action.value };
+
+    // ── TICK_TIMER — called every second by a useEffect ───────────────────────
+    case 'TICK_TIMER':
+      if (!state.restTimer || state.restTimer.paused || state.restTimer.left <= 0) return state;
+      return {
+        ...state,
+        restTimer: { ...state.restTimer, left: state.restTimer.left - 1 },
+      };
+
+    // ── TOGGLE_PAUSE ──────────────────────────────────────────────────────────
+    case 'TOGGLE_PAUSE':
+      return !state.restTimer ? state : {
+        ...state,
+        restTimer: { ...state.restTimer, paused: !state.restTimer.paused },
+      };
+
+    // ── STOP_TIMER ────────────────────────────────────────────────────────────
+    case 'STOP_TIMER':
+      return { ...state, restTimer: null };
+
+    // ── SET_REST_SEC — also closes the preset picker ──────────────────────────
+    case 'SET_REST_SEC':
+      return {
+        ...state,
+        restSecById: { ...state.restSecById, [action.exerciseId]: action.sec },
+        restEditId:  null,
+      };
+
+    // ── UI TOGGLES ────────────────────────────────────────────────────────────
+    case 'TOGGLE_WARMUP':
+      return {
+        ...state,
+        showWarmup: { ...state.showWarmup, [action.exerciseId]: !state.showWarmup[action.exerciseId] },
+      };
+    case 'SET_ADD_EX_MODAL':   return { ...state, addExModal: action.open };
+    case 'SET_FINISH_CONFIRM': return { ...state, showFinishConfirm: action.open };
+    case 'SET_REST_EDIT':      return { ...state, restEditId: action.exerciseId };
+
+    // ── COACH MODAL ───────────────────────────────────────────────────────────
+    case 'OPEN_COACH':
+      return { ...state, coachOpen: true, coachEffortById: action.initEffort, coachGrind: false };
+    case 'CLOSE_COACH':
+      return { ...state, coachOpen: false };
+    case 'SET_COACH_EFFORT':
+      return { ...state, coachEffortById: { ...state.coachEffortById, [action.exerciseId]: action.effort } };
+    case 'TOGGLE_GRIND':
+      return { ...state, coachGrind: !state.coachGrind };
+
+    // ── SAVE LIFECYCLE ────────────────────────────────────────────────────────
+    case 'SET_SAVING':
+      return { ...state, saving: action.saving };
+
+    case 'SHOW_SUCCESS':
+      return {
+        ...state,
+        saving: false, restTimer: null,
+        showModal: true,
+        postLogLines:      action.postLogLines,
+        newTrophies:       action.newTrophies,
+        successStreak:     action.streak,
+        userGoal:          action.goal,
+        savedImprovements: action.improvements,
+        sessionCoachNotes: action.coachNotes,
+      };
+
+    case 'CLOSE_MODAL':
+      return {
+        ...state,
+        showModal: false, postLogLines: [],
+        sessionCoachNotes: null, newTrophies: [],
+      };
+
+    case 'SET_NOTICE':
+      return { ...state, notice: action.notice };
+
+    default:
+      return state;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HELPERS (pure, no side effects)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function triggerHaptic(k: 'impactMedium'|'impactLight'|'notificationSuccess') {
   if (Platform.OS === 'web') return;
-  try { Haptic.trigger(kind); } catch { /* native module missing */ }
+  try { Haptic.trigger(k); } catch { /* native module missing in Expo Go */ }
 }
 
 function formatTime(sec: number) {
   const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
+  return m > 0 ? `${m}:${String(sec % 60).padStart(2, '0')}` : `${sec}s`;
 }
 
-function defaultRestSec(ex: ExerciseType) {
+function defaultRestSec(ex: ExerciseType): number {
   const g = ex.restGuidance;
   if (g && typeof g.secondsMin === 'number') {
     return Math.round((g.secondsMin + (g.secondsMax ?? g.secondsMin)) / 2);
@@ -148,7 +350,7 @@ function defaultRestSec(ex: ExerciseType) {
   return ex.isCompound ? 105 : 45;
 }
 
-function exerciseHitTopRange(ex: ExerciseType) {
+function exerciseHitTopRange(ex: ExerciseType): boolean {
   const hi = Array.isArray(ex.repRange) ? Math.max(...ex.repRange) : 12;
   return ex.sets.some(s => s.completed && parseInt(s.reps, 10) >= hi);
 }
@@ -163,98 +365,107 @@ function warmupSets(targetWeight: number) {
   ];
 }
 
-// Rule-based coach tip for session summary
-function coachTip(goal: string, improvements: unknown[]): string {
+function coachTip(goal: string, improvements: any[]): string {
   const hasGains = (improvements || []).some((r: any) => r.type === 'peak' || r.type === 'weight');
   const g = String(goal || '').toLowerCase();
   if (hasGains) return '🔥 New strength peak — progressive overload is working. Stay consistent.';
-  if (g.includes('fat') || g.includes('loss')) return '🥗 Recovery is part of fat loss. Prioritize protein and sleep tonight.';
-  if (g.includes('bulk') || g.includes('muscle') || g.includes('gain')) return '🍗 Eat your calories within 2hrs post-session — muscle protein synthesis is highest now.';
+  if (g.includes('fat') || g.includes('loss')) return '🥗 Prioritize protein and sleep tonight — recovery is part of fat loss.';
+  if (g.includes('bulk') || g.includes('gain'))  return '🍗 Eat within 2 hrs post-session — muscle protein synthesis peaks now.';
   return '💪 Consistency over intensity. Show up again tomorrow.';
+}
+
+function formatImprovements(raw: any[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((r: any) => {
+    const name = r?.exerciseName ?? 'Exercise';
+    const d    = r?.delta ?? 0;
+    if (r?.type === 'reps')   return `🔥 +${d} reps on ${name}`;
+    if (r?.type === 'weight') return `💪 +${d} kg on ${name}`;
+    if (r?.type === 'peak')   return `⭐ New PR · ${name} · ${d} kg`;
+    return null;
+  }).filter(Boolean) as string[];
 }
 
 const REST_PRESETS = [30, 45, 60, 90, 120, 180];
 
-// ── Component ─────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// COMPONENT
+// ─────────────────────────────────────────────────────────────────────────────
 
 export default function WorkoutScreen({ route, navigation }: any) {
-  const insets   = useSafeAreaInsets();
-  const { workout } = route.params;
+  const insets       = useSafeAreaInsets();
+  const { workout }  = route.params;
+  const [sessionQuote] = useState(randomQuote); // stable for entire session
 
-  // Session quote (stable for this session)
-  const [sessionQuote] = useState(randomQuote());
+  // ── Build initial state once from route params ───────────────────────────
+  const buildInitialState = (): WorkoutState => {
+    const exercises: ExerciseType[] = (workout.exercises || []).slice(0, 7).map((ex: any) => ({
+      id:             ex.id || '',
+      name:           ex.name,
+      muscleGroup:    ex.muscleGroup || '',
+      isCompound:     !!ex.isCompound,
+      repRange:       ex.repRange  || [6, 10],
+      targetWeight:   ex.targetWeight || 20,
+      targetSets:     ex.targetSets   || 3,
+      previous:       ex.previous     || [],
+      restGuidance:   ex.restGuidance,
+      plateauWarning: !!ex.plateauWarning,
+      sets: Array.from({ length: ex.targetSets || 3 }, () => ({
+        weight:    String(ex.targetWeight || 20),
+        reps:      String(ex.repRange?.[0] || 8),
+        completed: false,
+      })),
+    }));
 
-  const initExercises: ExerciseType[] = (workout.exercises || []).slice(0, 7).map((ex: any) => ({
-    id:             ex.id || '',
-    name:           ex.name,
-    muscleGroup:    ex.muscleGroup || '',
-    isCompound:     !!ex.isCompound,
-    repRange:       ex.repRange || [6, 10],
-    targetWeight:   ex.targetWeight || 20,
-    targetSets:     ex.targetSets  || 3,
-    previous:       ex.previous    || [],
-    restGuidance:   ex.restGuidance,
-    plateauWarning: !!ex.plateauWarning,
-    sets: Array.from({ length: ex.targetSets || 3 }, () => ({
-      weight:    String(ex.targetWeight || 20),
-      reps:      String(ex.repRange?.[0] || 8),
-      completed: false,
-    })),
-  }));
+    const restSecById: Record<string, number> = {};
+    exercises.forEach(ex => { if (ex.id) restSecById[ex.id] = defaultRestSec(ex); });
 
-  // ── State ─────────────────────────────────────────────────────────────────
-  const [exercises,      setExercises]      = useState<ExerciseType[]>(initExercises);
-  const [saving,         setSaving]         = useState(false);
-  const [showModal,      setShowModal]      = useState(false);
-  const [postLogLines,   setPostLogLines]   = useState<string[]>([]);
-  const [notice,         setNotice]         = useState<{ title: string; message: string } | null>(null);
-  const [coachOpen,      setCoachOpen]      = useState(false);
-  const [coachEffortById,setCoachEffortById]= useState<Record<string, string>>({});
-  const [coachGrind,     setCoachGrind]     = useState(false);
-  const [sessionCoachNotes, setSessionCoachNotes] = useState<{ deloads: string[]; recovery: string | null } | null>(null);
-  const [newTrophies,    setNewTrophies]    = useState<string[]>([]);
-  const [sessionNote,    setSessionNote]    = useState('');
-  const [showFinishConfirm, setShowFinishConfirm] = useState(false);
-  const [savedImprovements, setSavedImprovements] = useState<any[]>([]);
-  const [successStreak, setSuccessStreak]   = useState(0);
-  const [userGoal,      setUserGoal]        = useState('');
-
-  // Add exercise modal
-  const [addExModal,    setAddExModal]      = useState(false);
-
-  // Warmup toggles per exercise id
-  const [showWarmup,    setShowWarmup]      = useState<Record<string, boolean>>({});
-
-  // Rest timer state
-  const [restTimer, setRestTimer]   = useState<RestTimerState | null>(null);
-  const [restSecById, setRestSecById] = useState<Record<string, number>>(() => {
-    const m: Record<string, number> = {};
-    initExercises.forEach(ex => { if (ex.id) m[ex.id] = defaultRestSec(ex); });
-    return m;
-  });
-  const [restEditId, setRestEditId] = useState<string | null>(null);
-
-  const timerPulse = useRef(new Animated.Value(1)).current;
-  const doneAnims  = useRef<Record<string, Animated.Value>>({}).current;
-
-  // Animated value for a DONE button
-  const getDoneAnim = (key: string) => {
-    if (!doneAnims[key]) doneAnims[key] = new Animated.Value(1);
-    return doneAnims[key];
+    return {
+      exercises,
+      sessionNote: '',
+      restSecById,
+      restTimer:   null,
+      restEditId:  null,
+      showWarmup:  {},
+      addExModal:  false,
+      showFinishConfirm: false,
+      coachOpen:       false,
+      coachEffortById: {},
+      coachGrind:      false,
+      showModal:        false,
+      postLogLines:     [],
+      newTrophies:      [],
+      successStreak:    0,
+      userGoal:         '',
+      savedImprovements:[],
+      sessionCoachNotes:null,
+      notice:    null,
+      saving:    false,
+    };
   };
 
-  // ── Timer countdown ────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!restTimer || restTimer.paused || restTimer.left <= 0) return;
-    const t = setTimeout(() => {
-      setRestTimer(prev => prev ? { ...prev, left: prev.left - 1 } : null);
-    }, 1000);
-    return () => clearTimeout(t);
-  }, [restTimer]);
+  // THE SINGLE CONTROL ROOM
+  const [state, dispatch] = useReducer(workoutReducer, undefined, buildInitialState);
 
-  // At zero — haptic + pulse + auto-dismiss
+  // Animated refs — outside reducer because Animated.Value is mutable/non-serializable
+  const timerPulse = useRef(new Animated.Value(1)).current;
+  const doneAnims  = useRef<Record<string, Animated.Value>>({});
+
+  const getDoneAnim = (key: string) => {
+    if (!doneAnims.current[key]) doneAnims.current[key] = new Animated.Value(1);
+    return doneAnims.current[key];
+  };
+
+  // ── Timer countdown effect ───────────────────────────────────────────────
   useEffect(() => {
-    if (restTimer?.left !== 0) return;
+    if (!state.restTimer || state.restTimer.paused || state.restTimer.left <= 0) return;
+    const t = setTimeout(() => dispatch({ type: 'TICK_TIMER' }), 1000);
+    return () => clearTimeout(t);
+  }, [state.restTimer]);
+
+  // ── Timer-zero side effects (haptic + pulse + auto-dismiss) ──────────────
+  useEffect(() => {
+    if (state.restTimer?.left !== 0) return;
     triggerHaptic('notificationSuccess');
     Animated.sequence([
       Animated.timing(timerPulse, { toValue: 1.25, duration: 160, useNativeDriver: true }),
@@ -262,149 +473,118 @@ export default function WorkoutScreen({ route, navigation }: any) {
       Animated.timing(timerPulse, { toValue: 1.15, duration: 120, useNativeDriver: true }),
       Animated.timing(timerPulse, { toValue: 1,    duration: 120, useNativeDriver: true }),
     ]).start();
-    const t = setTimeout(() => setRestTimer(null), 5000);
+    const t = setTimeout(() => dispatch({ type: 'STOP_TIMER' }), 5000);
     return () => clearTimeout(t);
-  }, [restTimer?.left]);
+  }, [state.restTimer?.left]);
 
-  // ── Set handlers ──────────────────────────────────────────────────────────
+  // ── Derived values ───────────────────────────────────────────────────────
+  const completedSets = state.exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).length, 0);
+  const totalSets     = state.exercises.reduce((acc, ex) => acc + ex.sets.length, 0);
+  const pct           = totalSets > 0 ? completedSets / totalSets : 0;
+  const restPct       = state.restTimer ? state.restTimer.left / state.restTimer.total : 0;
+  const restDone      = state.restTimer?.left === 0;
+  const candidateLibrary = exercisesForDay(workout.dayName);
+  const existingIds      = new Set(state.exercises.map(e => e.id));
 
-  const updateSet = useCallback((exIdx: number, setIdx: number, field: 'weight' | 'reps', value: string) => {
-    setExercises(prev => {
-      const updated = [...prev];
-      updated[exIdx] = {
-        ...updated[exIdx],
-        sets: updated[exIdx].sets.map((s, i) =>
-          i === setIdx ? { ...s, [field]: value } : s
-        ),
-      };
-      return updated;
-    });
+  // ── Action creators (keep the component clean) ──────────────────────────
+
+  const updateSet = useCallback((exIdx: number, setIdx: number, field: 'weight'|'reps', value: string) => {
+    dispatch({ type: 'UPDATE_SET', exIdx, setIdx, field, value });
   }, []);
 
   const toggleComplete = useCallback((exIdx: number, setIdx: number) => {
-    setExercises(prev => {
-      const updated = [...prev];
-      const ex      = { ...updated[exIdx] };
-      const sets    = [...ex.sets];
-      sets[setIdx]  = { ...sets[setIdx], completed: !sets[setIdx].completed };
-      ex.sets       = sets;
-      updated[exIdx] = ex;
-
-      const nowDone = sets[setIdx].completed;
-      triggerHaptic(nowDone ? 'impactMedium' : 'impactLight');
-
-      // Animate the DONE button
-      const anim = getDoneAnim(`${exIdx}-${setIdx}`);
-      Animated.sequence([
-        Animated.timing(anim, { toValue: 0.82, duration: 80, useNativeDriver: true }),
-        Animated.timing(anim, { toValue: 1,    duration: 120, useNativeDriver: true }),
-      ]).start();
-
-      if (nowDone) {
-        const restSec = restSecById[ex.id] ?? defaultRestSec(ex);
-        setRestTimer({
-          exerciseId: ex.id,
-          exName:     ex.name,
-          setNum:     setIdx + 1,
-          total:      restSec,
-          left:       restSec,
-          paused:     false,
-        });
-      }
-      return updated;
-    });
-  }, [restSecById]);
-
-  // ── Exercise management ───────────────────────────────────────────────────
+    const ex      = state.exercises[exIdx];
+    const restSec = state.restSecById[ex.id] ?? defaultRestSec(ex);
+    const nowDone = !ex.sets[setIdx].completed; // what it will become
+    triggerHaptic(nowDone ? 'impactMedium' : 'impactLight');
+    const anim = getDoneAnim(`${exIdx}-${setIdx}`);
+    Animated.sequence([
+      Animated.timing(anim, { toValue: 0.82, duration: 80,  useNativeDriver: true }),
+      Animated.timing(anim, { toValue: 1,    duration: 120, useNativeDriver: true }),
+    ]).start();
+    dispatch({ type: 'TOGGLE_COMPLETE', exIdx, setIdx, restSec });
+  }, [state.exercises, state.restSecById]);
 
   const addExercise = useCallback((def: ExDef) => {
-    const existingIds = new Set(exercises.map(e => e.id));
     if (existingIds.has(def.id)) {
-      setNotice({ title: 'Already added', message: `${def.name} is already in this session.` });
+      dispatch({ type: 'SET_NOTICE', notice: { title: 'Already added', message: `${def.name} is already in this session.` } });
       return;
     }
     const restSec = def.isCompound ? 105 : 45;
     const newEx: ExerciseType = {
-      id:           def.id,
-      name:         def.name,
-      muscleGroup:  def.muscleGroup,
-      isCompound:   def.isCompound,
-      repRange:     def.isCompound ? [6, 10] : [10, 15],
-      targetWeight: 20,
-      targetSets:   3,
-      previous:     [],
+      id: def.id, name: def.name, muscleGroup: def.muscleGroup,
+      isCompound: def.isCompound,
+      repRange: def.isCompound ? [6, 10] : [10, 15],
+      targetWeight: 20, targetSets: 3, previous: [],
+      plateauWarning: false,
       restGuidance: def.isCompound
         ? { label: 'Rest 90–120 s', secondsMin: 90, secondsMax: 120 }
         : { label: 'Rest 30–60 s',  secondsMin: 30, secondsMax: 60 },
-      plateauWarning: false,
       sets: [
         { weight: '20', reps: String(def.isCompound ? 6 : 10), completed: false },
         { weight: '20', reps: String(def.isCompound ? 6 : 10), completed: false },
         { weight: '20', reps: String(def.isCompound ? 6 : 10), completed: false },
       ],
     };
-    setExercises(prev => [...prev, newEx]);
-    setRestSecById(prev => ({ ...prev, [def.id]: restSec }));
-    setAddExModal(false);
-  }, [exercises]);
+    dispatch({ type: 'ADD_EXERCISE', exercise: newEx, restSec });
+  }, [existingIds]);
 
   const removeExercise = useCallback((exIdx: number) => {
     Alert.alert(
       'Remove Exercise?',
-      `Remove ${exercises[exIdx].name} from this session?`,
+      `Remove "${state.exercises[exIdx].name}" from this session?`,
       [
-        { text: 'Cancel',  style: 'cancel' },
-        { text: 'Remove',  style: 'destructive', onPress: () => {
-            setExercises(prev => prev.filter((_, i) => i !== exIdx));
-        }},
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive',
+          onPress: () => dispatch({ type: 'REMOVE_EXERCISE', exIdx }) },
       ]
     );
-  }, [exercises]);
+  }, [state.exercises]);
 
-  // ── Progress ──────────────────────────────────────────────────────────────
+  // ── Finish flow ──────────────────────────────────────────────────────────
 
-  const completed = exercises.reduce((acc, ex) => acc + ex.sets.filter(s => s.completed).length, 0);
-  const total     = exercises.reduce((acc, ex) => acc + ex.sets.length, 0);
-  const pct       = total > 0 ? (completed / total) : 0;
-
-  // ── Finish flow ───────────────────────────────────────────────────────────
-
-  const handleFinish = () => {
-    if (exercises.some(ex => !ex.id)) {
-      setNotice({ title: 'Cannot save', message: 'Some exercises have missing IDs. Please re-open this workout.' });
+  const handleFinish = useCallback(() => {
+    if (state.exercises.some(ex => !ex.id)) {
+      dispatch({ type: 'SET_NOTICE', notice: { title: 'Cannot save', message: 'Some exercises have missing IDs.' } });
       return;
     }
-    // No 60% restriction — show confirmation
-    setShowFinishConfirm(true);
-  };
+    dispatch({ type: 'SET_FINISH_CONFIRM', open: true });
+  }, [state.exercises]);
 
-  const buildExercisePayload = (effortById: Record<string, string>) =>
-    exercises.map(ex => ({
+  const handleFinishConfirmed = useCallback(() => {
+    dispatch({ type: 'SET_FINISH_CONFIRM', open: false });
+    const needCoach = state.exercises.filter(exerciseHitTopRange);
+    if (needCoach.length) {
+      const initEffort: Record<string, string> = {};
+      needCoach.forEach(ex => { initEffort[ex.id] = 'challenging'; });
+      dispatch({ type: 'OPEN_COACH', initEffort });
+      return;
+    }
+    void postWorkoutLog(false, {});
+  }, [state.exercises, state.sessionNote]);
+
+  const confirmCoachAndSave = useCallback(() => {
+    dispatch({ type: 'CLOSE_COACH' });
+    void postWorkoutLog(state.coachGrind, state.coachEffortById);
+  }, [state.coachGrind, state.coachEffortById, state.exercises, state.sessionNote]);
+
+  // ── POST workout/log ──────────────────────────────────────────────────────
+
+  const buildPayload = (effortById: Record<string, string>) =>
+    state.exercises.map(ex => ({
       id: ex.id, name: ex.name, muscleGroup: ex.muscleGroup,
       isCompound: ex.isCompound, repRange: ex.repRange,
       targetWeight: ex.targetWeight,
       sets: ex.sets.map(s => ({
-        weight:    parseFloat(s.weight)  || 0,
-        reps:      parseInt(s.reps, 10)  || 0,
+        weight: parseFloat(s.weight) || 0,
+        reps:   parseInt(s.reps, 10) || 0,
         completed: s.completed,
       })),
       ...(exerciseHitTopRange(ex) ? { effort: effortById[ex.id] || 'challenging' } : {}),
     }));
 
-  function formatImprovements(raw: unknown): string[] {
-    if (!Array.isArray(raw)) return [];
-    return raw.map((r: any) => {
-      const name = r?.exerciseName ?? 'Exercise';
-      const d    = r?.delta ?? 0;
-      if (r?.type === 'reps')   return `🔥 +${d} reps on ${name}`;
-      if (r?.type === 'weight') return `💪 +${d} kg on ${name}`;
-      if (r?.type === 'peak')   return `⭐ New PR · ${name} · ${d} kg`;
-      return null;
-    }).filter(Boolean) as string[];
-  }
-
   const postWorkoutLog = async (grindThisSession: boolean, effortById: Record<string, string>) => {
-    setSaving(true);
+    dispatch({ type: 'SET_SAVING', saving: true });
     try {
       const res  = await fetch(`${API_URL}/workout/log`, {
         method: 'POST',
@@ -412,100 +592,74 @@ export default function WorkoutScreen({ route, navigation }: any) {
         body: JSON.stringify({
           dayName: workout.dayName,
           grindThisSession,
-          exercises: buildExercisePayload(effortById),
-          notes: sessionNote.trim(),
+          exercises: buildPayload(effortById),
+          notes: state.sessionNote.trim(),
         }),
       });
-      let json: any = {};
-      try { json = await res.json(); } catch { /* non-JSON */ }
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || json.success === false) {
-        setNotice({ title: 'Save failed', message: json.error || 'Could not save.' });
+        dispatch({ type: 'SET_SAVING', saving: false });
+        dispatch({ type: 'SET_NOTICE', notice: { title: 'Save failed', message: json.error || 'Could not save.' } });
         return;
       }
       const deloads  = (json.deloadFeedback || []).filter((x: any) => typeof x === 'string');
       const recovery = typeof json.recoveryHint === 'string' ? json.recoveryHint : null;
-      setSessionCoachNotes({ deloads, recovery });
-      setSavedImprovements(Array.isArray(json.improvements) ? json.improvements : []);
-      setPostLogLines(formatImprovements(json.improvements));
-      setNewTrophies(Array.isArray(json.newTrophies) ? json.newTrophies : []);
-      setSuccessStreak(json.streak || 0);
-      setUserGoal(json.goal || '');
-      setRestTimer(null);
-      setShowModal(true);
+      dispatch({
+        type: 'SHOW_SUCCESS',
+        postLogLines:  formatImprovements(json.improvements || []),
+        newTrophies:   Array.isArray(json.newTrophies) ? json.newTrophies : [],
+        streak:        json.streak || 0,
+        goal:          json.goal   || '',
+        improvements:  Array.isArray(json.improvements) ? json.improvements : [],
+        coachNotes:    { deloads, recovery: recovery ?? null },
+      });
     } catch {
-      setNotice({ title: 'Save failed', message: 'Network error. Is backend running?' });
-    } finally { setSaving(false); }
-  };
-
-  const handleFinishConfirmed = () => {
-    setShowFinishConfirm(false);
-    const needCoach = exercises.filter(exerciseHitTopRange);
-    if (needCoach.length) {
-      const init: Record<string, string> = {};
-      needCoach.forEach(ex => { init[ex.id] = 'challenging'; });
-      setCoachEffortById(init);
-      setCoachGrind(false);
-      setCoachOpen(true);
-      return;
+      dispatch({ type: 'SET_SAVING', saving: false });
+      dispatch({ type: 'SET_NOTICE', notice: { title: 'Save failed', message: 'Network error. Is backend running?' } });
     }
-    void postWorkoutLog(false, {});
   };
 
-  const confirmCoachAndSave = () => {
-    setCoachOpen(false);
-    void postWorkoutLog(coachGrind, coachEffortById);
-  };
-
-  const goHome = () => {
-    setShowModal(false);
-    setPostLogLines([]);
-    setSessionCoachNotes(null);
-    setNewTrophies([]);
+  const goHome = useCallback(() => {
+    dispatch({ type: 'CLOSE_MODAL' });
     navigation.navigate('Home');
-  };
+  }, [navigation]);
 
-  // ── Layout helpers ────────────────────────────────────────────────────────
+  // ── Padding helpers ──────────────────────────────────────────────────────
   const headerPad = { paddingTop: insets.top + 8, paddingLeft: 8 + insets.left, paddingRight: 8 + insets.right };
-  const scrollPad = { paddingBottom: insets.bottom + (restTimer ? 90 : 20) + 40, paddingLeft: 8 + insets.left, paddingRight: 8 + insets.right };
-  const modalPad  = { paddingTop: Math.max(20, insets.top + 8), paddingBottom: insets.bottom + 16 };
+  const scrollPad = { paddingBottom: insets.bottom + (state.restTimer ? 90 : 20) + 40, paddingLeft: 8 + insets.left, paddingRight: 8 + insets.right };
+  const mPad      = { paddingTop: Math.max(20, insets.top + 8), paddingBottom: insets.bottom + 16 };
 
-  const restPct  = restTimer ? (restTimer.left / restTimer.total) : 0;
-  const restDone = restTimer?.left === 0;
-
-  const candidateLibrary = exercisesForDay(workout.dayName);
-  const existingIds      = new Set(exercises.map(e => e.id));
-
+  // ── Render ───────────────────────────────────────────────────────────────
   return (
-    <KeyboardAvoidingView
-      style={s.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      {/* ── HEADER ────────────────────────────────────────────────────────── */}
+    <KeyboardAvoidingView style={s.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+
+      {/* ── HEADER ── */}
       <View style={[s.header, headerPad]}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={s.backHit} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={s.backHit}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
           <Text style={s.backTxt}>←</Text>
         </TouchableOpacity>
         <View style={s.headerCenter}>
           <Text style={s.titleTxt}>{workout.dayName}</Text>
-          <Text style={s.subTxt}>{completed}/{total} sets</Text>
+          <Text style={s.subTxt}>{completedSets}/{totalSets} sets</Text>
           <View style={s.bar}>
             <View style={[s.barFill, { width: `${pct * 100}%`, backgroundColor: pct === 1 ? GREEN : GOLD }]} />
           </View>
         </View>
-        <TouchableOpacity style={[s.finishBtn, saving && { opacity: 0.7 }]}
-          onPress={handleFinish} disabled={saving}>
-          {saving
+        <TouchableOpacity style={[s.finishBtn, state.saving && { opacity: 0.7 }]}
+          onPress={handleFinish} disabled={state.saving}>
+          {state.saving
             ? <ActivityIndicator color="#000" size="small" />
             : <Text style={s.finishTxt}>FINISH</Text>}
         </TouchableOpacity>
       </View>
 
-      {/* ── QUOTE STRIP ───────────────────────────────────────────────────── */}
+      {/* ── QUOTE STRIP ── */}
       <View style={s.quoteStrip}>
         <Text style={s.quoteTxt}>"{sessionQuote}"</Text>
       </View>
 
-      {/* ── EXERCISE CARDS ────────────────────────────────────────────────── */}
+      {/* ── EXERCISE CARDS ── */}
       <ScrollView
         contentContainerStyle={[s.scroll, scrollPad]}
         keyboardShouldPersistTaps="handled"
@@ -513,21 +667,21 @@ export default function WorkoutScreen({ route, navigation }: any) {
         showsVerticalScrollIndicator={false}
       >
         <View style={s.content}>
-          {exercises.map((ex, i) => {
+          {state.exercises.map((ex, i) => {
             const wu = warmupSets(ex.targetWeight);
             return (
               <View key={`${ex.id}-${i}`} style={s.card}>
+
                 {/* Card header */}
                 <View style={s.cardHeader}>
                   <View style={[s.typeTag, ex.isCompound ? s.compound : s.isolation]}>
-                    <Text style={[s.typeTagTxt, ex.isCompound ? { color: GOLD } : { color: '#888' }]}>
+                    <Text style={[s.typeTagTxt, { color: ex.isCompound ? GOLD : '#888' }]}>
                       {ex.isCompound ? 'COMPOUND' : 'ISOLATION'}
                     </Text>
                   </View>
                   <Text style={s.exName} numberOfLines={1}>{ex.name}</Text>
                   <TouchableOpacity onPress={() => removeExercise(i)}
-                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                    style={s.removeTouchable}>
+                    style={s.removeTouchable} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                     <Text style={s.removeX}>✕</Text>
                   </TouchableOpacity>
                 </View>
@@ -539,23 +693,23 @@ export default function WorkoutScreen({ route, navigation }: any) {
                   </View>
                 )}
 
-                {/* Rest & warmup row */}
+                {/* Rest hint + warmup toggle + rest edit */}
                 <View style={s.restRow}>
                   <Text style={s.restHint}>{ex.restGuidance?.label ?? (ex.isCompound ? 'Rest 90–120 s' : 'Rest 30–60 s')}</Text>
                   <View style={s.restActions}>
                     {wu.length > 0 && (
-                      <TouchableOpacity onPress={() => setShowWarmup(prev => ({ ...prev, [ex.id]: !prev[ex.id] }))}>
-                        <Text style={s.warmupToggle}>{showWarmup[ex.id] ? 'Hide Warm-Up' : '🔥 Warm-Up'}</Text>
+                      <TouchableOpacity onPress={() => dispatch({ type: 'TOGGLE_WARMUP', exerciseId: ex.id })}>
+                        <Text style={s.warmupToggle}>{state.showWarmup[ex.id] ? 'Hide Warm-Up' : '🔥 Warm-Up'}</Text>
                       </TouchableOpacity>
                     )}
-                    <TouchableOpacity onPress={() => setRestEditId(ex.id)}>
+                    <TouchableOpacity onPress={() => dispatch({ type: 'SET_REST_EDIT', exerciseId: ex.id })}>
                       <Text style={s.restEdit}>⏱ Edit</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
 
                 {/* Warm-up section */}
-                {showWarmup[ex.id] && wu.length > 0 && (
+                {state.showWarmup[ex.id] && wu.length > 0 && (
                   <View style={s.warmupBox}>
                     <Text style={s.warmupTitle}>WARM-UP SETS (guidance only)</Text>
                     {wu.map((w, wi) => (
@@ -590,12 +744,15 @@ export default function WorkoutScreen({ route, navigation }: any) {
                       <Text style={s.prev}>
                         {ex.previous?.[j] ? `${ex.previous[j].weight}×${ex.previous[j].reps}` : '–'}
                       </Text>
-                      <TextInput style={s.input} value={set.weight}
-                        onChangeText={v => updateSet(i, j, 'weight', v)} keyboardType="numeric" />
-                      <TextInput style={s.input} value={set.reps}
-                        onChangeText={v => updateSet(i, j, 'reps', v)} keyboardType="numeric" />
+                      <TextInput
+                        style={s.input} value={set.weight} keyboardType="numeric"
+                        onChangeText={v => updateSet(i, j, 'weight', v)} />
+                      <TextInput
+                        style={s.input} value={set.reps} keyboardType="numeric"
+                        onChangeText={v => updateSet(i, j, 'reps', v)} />
                       <Animated.View style={{ transform: [{ scale: getDoneAnim(`${i}-${j}`) }] }}>
-                        <TouchableOpacity style={[s.checkBtn, set.completed && s.checkDone]}
+                        <TouchableOpacity
+                          style={[s.checkBtn, set.completed && s.checkDone]}
                           onPress={() => toggleComplete(i, j)} activeOpacity={0.7}>
                           <Text style={{ color: set.completed ? '#000' : '#555', fontWeight: '800', fontSize: 16 }}>✓</Text>
                         </TouchableOpacity>
@@ -607,49 +764,46 @@ export default function WorkoutScreen({ route, navigation }: any) {
             );
           })}
 
-          {/* ── ADD EXERCISE BUTTON ── */}
-          <TouchableOpacity style={s.addExBtn} onPress={() => setAddExModal(true)} activeOpacity={0.8}>
+          {/* Add Exercise */}
+          <TouchableOpacity style={s.addExBtn}
+            onPress={() => dispatch({ type: 'SET_ADD_EX_MODAL', open: true })} activeOpacity={0.8}>
             <Text style={s.addExTxt}>+ ADD EXERCISE</Text>
           </TouchableOpacity>
 
-          {/* ── QUICK NOTES ── */}
+          {/* Quick Notes */}
           <View style={s.notesCard}>
             <Text style={s.notesLabel}>SESSION NOTES</Text>
             <TextInput
               style={s.notesInput}
-              value={sessionNote}
-              onChangeText={setSessionNote}
+              value={state.sessionNote}
+              onChangeText={v => dispatch({ type: 'SET_NOTE', value: v })}
               placeholder="How did it feel? Any adjustments..."
               placeholderTextColor="#333"
-              multiline
-              maxLength={500}
+              multiline maxLength={500}
             />
           </View>
         </View>
       </ScrollView>
 
-      {/* ── ACTIVE REST TIMER BAR ─────────────────────────────────────────── */}
-      {restTimer && (
+      {/* ── REST TIMER BAR ── */}
+      {state.restTimer && (
         <Animated.View style={[s.restBar, restDone && s.restBarDone, { transform: [{ scale: timerPulse }] }]}>
           <View style={s.restBarTop}>
             <View>
               <Text style={[s.restTimeText, restDone && { color: GREEN }]}>
-                {restDone ? '✅ GO!' : formatTime(restTimer.left)}
+                {restDone ? '✅ GO!' : formatTime(state.restTimer.left)}
               </Text>
               <Text style={s.restContextTxt}>
-                {restDone ? 'Rest complete' : `${restTimer.exName} — Set ${restTimer.setNum}`}
+                {restDone ? 'Rest complete' : `${state.restTimer.exName} — Set ${state.restTimer.setNum}`}
               </Text>
             </View>
             <View style={s.restControls}>
               {!restDone && (
-                <TouchableOpacity
-                  style={s.restCtrlBtn}
-                  onPress={() => setRestTimer(prev => prev ? { ...prev, paused: !prev.paused } : null)}
-                >
-                  <Text style={s.restCtrlTxt}>{restTimer.paused ? '▶' : '⏸'}</Text>
+                <TouchableOpacity style={s.restCtrlBtn} onPress={() => dispatch({ type: 'TOGGLE_PAUSE' })}>
+                  <Text style={s.restCtrlTxt}>{state.restTimer.paused ? '▶' : '⏸'}</Text>
                 </TouchableOpacity>
               )}
-              <TouchableOpacity style={s.restCtrlBtn} onPress={() => setRestTimer(null)}>
+              <TouchableOpacity style={s.restCtrlBtn} onPress={() => dispatch({ type: 'STOP_TIMER' })}>
                 <Text style={s.restCtrlTxt}>✕</Text>
               </TouchableOpacity>
             </View>
@@ -657,14 +811,15 @@ export default function WorkoutScreen({ route, navigation }: any) {
           <View style={s.restBarBg}>
             <View style={[s.restBarFill, { width: `${restPct * 100}%` }]} />
           </View>
-          {restTimer.paused && <Text style={s.pausedLabel}>PAUSED</Text>}
+          {state.restTimer.paused && <Text style={s.pausedLabel}>PAUSED</Text>}
         </Animated.View>
       )}
 
-      {/* ── ADD EXERCISE MODAL ───────────────────────────────────────────── */}
-      <Modal visible={addExModal} transparent animationType="slide" onRequestClose={() => setAddExModal(false)}>
+      {/* ── ADD EXERCISE MODAL ── */}
+      <Modal visible={state.addExModal} transparent animationType="slide"
+        onRequestClose={() => dispatch({ type: 'SET_ADD_EX_MODAL', open: false })}>
         <View style={s.modalBg}>
-          <View style={[s.modal, modalPad, { height: '80%' }]}>
+          <View style={[s.modal, mPad, { height: '80%' }]}>
             <Text style={s.modalTitle}>Add Exercise</Text>
             <Text style={s.modalSub}>{workout.dayName} · tap to add</Text>
             <ScrollView showsVerticalScrollIndicator={false} style={{ width: '100%' }}>
@@ -680,13 +835,10 @@ export default function WorkoutScreen({ route, navigation }: any) {
                     {defs.map(def => {
                       const added = existingIds.has(def.id);
                       return (
-                        <TouchableOpacity
-                          key={def.id}
+                        <TouchableOpacity key={def.id}
                           style={[s.addExRow, added && s.addExRowAdded]}
-                          onPress={() => !added && addExercise(def)}
-                          activeOpacity={added ? 1 : 0.7}
-                        >
-                          <View style={[s.typeDot, def.isCompound ? { backgroundColor: GOLD } : { backgroundColor: '#444' }]} />
+                          onPress={() => !added && addExercise(def)} activeOpacity={added ? 1 : 0.7}>
+                          <View style={[s.typeDot, { backgroundColor: def.isCompound ? GOLD : '#444' }]} />
                           <Text style={[s.addExName, added && { color: '#444' }]}>{def.name}</Text>
                           <Text style={[s.addExBadge, added && { color: '#333' }]}>
                             {added ? '✓ Added' : def.isCompound ? 'Compound' : 'Isolation'}
@@ -698,48 +850,52 @@ export default function WorkoutScreen({ route, navigation }: any) {
                 ));
               })()}
             </ScrollView>
-            <TouchableOpacity style={s.modalBtnOutline} onPress={() => setAddExModal(false)}>
+            <TouchableOpacity style={s.modalBtnOutline}
+              onPress={() => dispatch({ type: 'SET_ADD_EX_MODAL', open: false })}>
               <Text style={{ color: '#888', fontWeight: '700' }}>Close</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
-      {/* ── FINISH CONFIRMATION MODAL ────────────────────────────────────── */}
-      <Modal visible={showFinishConfirm} transparent animationType="fade" onRequestClose={() => setShowFinishConfirm(false)}>
+      {/* ── FINISH CONFIRM MODAL ── */}
+      <Modal visible={state.showFinishConfirm} transparent animationType="fade"
+        onRequestClose={() => dispatch({ type: 'SET_FINISH_CONFIRM', open: false })}>
         <View style={s.modalBg}>
-          <View style={[s.modal, modalPad]}>
+          <View style={[s.modal, mPad]}>
             <Text style={s.modalTitle}>Finish Workout?</Text>
             <Text style={s.modalSub}>
-              {completed}/{total} sets completed ({Math.round(pct * 100)}%)
+              {completedSets}/{totalSets} sets completed ({Math.round(pct * 100)}%)
             </Text>
             <TouchableOpacity style={s.modalBtn} onPress={handleFinishConfirmed}>
               <Text style={s.modalBtnTxt}>✅ SAVE & FINISH</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[s.modalBtn, s.modalBtnSecondary]} onPress={() => setShowFinishConfirm(false)}>
+            <TouchableOpacity style={[s.modalBtn, s.modalBtnSecondary]}
+              onPress={() => dispatch({ type: 'SET_FINISH_CONFIRM', open: false })}>
               <Text style={[s.modalBtnTxt, { color: '#888' }]}>Keep Going</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
-      {/* ── COACH EFFORT MODAL ───────────────────────────────────────────── */}
-      <Modal visible={coachOpen} transparent animationType="fade" onRequestClose={() => setCoachOpen(false)}>
+      {/* ── COACH EFFORT MODAL ── */}
+      <Modal visible={state.coachOpen} transparent animationType="fade"
+        onRequestClose={() => dispatch({ type: 'CLOSE_COACH' })}>
         <View style={s.modalBg}>
-          <View style={[s.modal, modalPad]}>
+          <View style={[s.modal, mPad]}>
             <Text style={s.modalTitle}>How did it feel?</Text>
             <Text style={s.modalSub}>You hit the top of your range. Rate each exercise.</Text>
             <ScrollView style={{ width: '100%', maxHeight: 280 }} keyboardShouldPersistTaps="handled">
-              {exercises.filter(exerciseHitTopRange).map(ex => (
+              {state.exercises.filter(exerciseHitTopRange).map(ex => (
                 <View key={ex.id} style={s.coachBlock}>
                   <Text style={s.coachExName}>{ex.name}</Text>
                   <View style={s.chipRow}>
-                    {(['easy', 'challenging', 'max'] as const).map(key => (
+                    {(['easy','challenging','max'] as const).map(key => (
                       <TouchableOpacity key={key}
-                        style={[s.chip, coachEffortById[ex.id] === key && s.chipOn]}
-                        onPress={() => setCoachEffortById(prev => ({ ...prev, [ex.id]: key }))}
+                        style={[s.chip, state.coachEffortById[ex.id] === key && s.chipOn]}
+                        onPress={() => dispatch({ type: 'SET_COACH_EFFORT', exerciseId: ex.id, effort: key })}
                         activeOpacity={0.75}>
-                        <Text style={[s.chipTxt, coachEffortById[ex.id] === key && s.chipTxtOn]}>
+                        <Text style={[s.chipTxt, state.coachEffortById[ex.id] === key && s.chipTxtOn]}>
                           {key === 'max' ? 'Max effort' : key.charAt(0).toUpperCase() + key.slice(1)}
                         </Text>
                       </TouchableOpacity>
@@ -748,80 +904,70 @@ export default function WorkoutScreen({ route, navigation }: any) {
                 </View>
               ))}
             </ScrollView>
-            <TouchableOpacity style={s.grindRow} onPress={() => setCoachGrind(g => !g)}>
-              <Text style={s.grindTxt}>{coachGrind ? '☑' : '☐'} Grind / ugly reps today</Text>
+            <TouchableOpacity style={s.grindRow} onPress={() => dispatch({ type: 'TOGGLE_GRIND' })}>
+              <Text style={s.grindTxt}>{state.coachGrind ? '☑' : '☐'} Grind / ugly reps today</Text>
             </TouchableOpacity>
             <TouchableOpacity style={s.modalBtn} onPress={confirmCoachAndSave}>
               <Text style={s.modalBtnTxt}>SAVE WORKOUT</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={{ marginTop: 10 }} onPress={() => setCoachOpen(false)}>
+            <TouchableOpacity style={{ marginTop: 10 }}
+              onPress={() => dispatch({ type: 'CLOSE_COACH' })}>
               <Text style={{ color: '#555', textAlign: 'center' }}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
-      {/* ── REST PRESET MODAL ────────────────────────────────────────────── */}
-      <Modal visible={!!restEditId} transparent animationType="fade" onRequestClose={() => setRestEditId(null)}>
+      {/* ── REST PRESET MODAL ── */}
+      <Modal visible={!!state.restEditId} transparent animationType="fade"
+        onRequestClose={() => dispatch({ type: 'SET_REST_EDIT', exerciseId: null })}>
         <View style={s.modalBg}>
-          <View style={[s.modal, modalPad]}>
+          <View style={[s.modal, mPad]}>
             <Text style={s.modalTitle}>Rest Duration</Text>
             <View style={s.restPresetGrid}>
               {REST_PRESETS.map(sec => (
                 <TouchableOpacity key={sec}
-                  style={[s.restPresetBtn, restEditId && restSecById[restEditId] === sec && s.restPresetActive]}
-                  onPress={() => {
-                    if (restEditId) setRestSecById(prev => ({ ...prev, [restEditId]: sec }));
-                    setRestEditId(null);
-                  }}>
+                  style={[s.restPresetBtn, state.restEditId && state.restSecById[state.restEditId] === sec && s.restPresetActive]}
+                  onPress={() => state.restEditId && dispatch({ type: 'SET_REST_SEC', exerciseId: state.restEditId, sec })}>
                   <Text style={s.restPresetTxt}>{formatTime(sec)}</Text>
                 </TouchableOpacity>
               ))}
             </View>
-            <TouchableOpacity style={{ marginTop: 8 }} onPress={() => setRestEditId(null)}>
+            <TouchableOpacity style={{ marginTop: 8 }}
+              onPress={() => dispatch({ type: 'SET_REST_EDIT', exerciseId: null })}>
               <Text style={{ color: '#555', textAlign: 'center' }}>Close</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
 
-      {/* ── SUCCESS MODAL ────────────────────────────────────────────────── */}
-      <Modal visible={showModal} transparent animationType="fade" onRequestClose={goHome}>
+      {/* ── SUCCESS MODAL ── */}
+      <Modal visible={state.showModal} transparent animationType="fade" onRequestClose={goHome}>
         <View style={s.modalBg}>
-          <View style={[s.modal, modalPad]}>
+          <View style={[s.modal, mPad]}>
             <Text style={s.modalTitle}>MISSION COMPLETE ⚡</Text>
-            <Text style={s.modalSub}>🔥 Streak: {successStreak} days</Text>
-
-            {newTrophies.length > 0 && (
+            <Text style={s.modalSub}>🔥 Streak: {state.successStreak} days</Text>
+            {state.newTrophies.length > 0 && (
               <View style={s.trophyBox}>
                 <Text style={s.trophyTitle}>🏆 New Trophy!</Text>
-                {newTrophies.map(id => (
+                {state.newTrophies.map(id => (
                   <Text key={id} style={s.trophyLine}>{id.replace(/_/g, ' ').toUpperCase()}</Text>
                 ))}
               </View>
             )}
-
-            {sessionCoachNotes?.deloads?.length ? (
+            {(state.sessionCoachNotes?.deloads?.length ?? 0) > 0 && (
               <View style={s.deloadBox}>
-                {sessionCoachNotes.deloads.map((line, idx) => (
+                {state.sessionCoachNotes!.deloads.map((line, idx) => (
                   <Text key={idx} style={s.deloadLine}>{line}</Text>
                 ))}
               </View>
-            ) : null}
-
-            {postLogLines.length > 0 ? (
-              <View style={s.improveBox}>
-                {postLogLines.map((line, idx) => <Text key={idx} style={s.improveLine}>{line}</Text>)}
-              </View>
-            ) : (
-              <Text style={s.noImprove}>Stay consistent — gains compound over time.</Text>
             )}
-
-            {/* Rule-based coach tip */}
+            {state.postLogLines.length > 0
+              ? <View style={s.improveBox}>{state.postLogLines.map((l, i) => <Text key={i} style={s.improveLine}>{l}</Text>)}</View>
+              : <Text style={s.noImprove}>Stay consistent — gains compound over time.</Text>}
             <View style={s.coachTipBox}>
-              <Text style={s.coachTipTxt}>{coachTip(userGoal, savedImprovements)}</Text>
+              <Text style={s.coachTipTxt}>{coachTip(state.userGoal, state.savedImprovements)}</Text>
             </View>
-
             <TouchableOpacity style={s.modalBtn} onPress={goHome}>
               <Text style={s.modalBtnTxt}>RETURN HOME</Text>
             </TouchableOpacity>
@@ -829,28 +975,31 @@ export default function WorkoutScreen({ route, navigation }: any) {
         </View>
       </Modal>
 
-      {/* ── NOTICE MODAL ─────────────────────────────────────────────────── */}
-      <Modal visible={!!notice} transparent animationType="fade" onRequestClose={() => setNotice(null)}>
+      {/* ── NOTICE MODAL ── */}
+      <Modal visible={!!state.notice} transparent animationType="fade"
+        onRequestClose={() => dispatch({ type: 'SET_NOTICE', notice: null })}>
         <View style={s.modalBg}>
-          <View style={[s.modal, modalPad]}>
-            <Text style={s.modalTitle}>{notice?.title}</Text>
-            <Text style={s.modalSub}>{notice?.message}</Text>
-            <TouchableOpacity style={s.modalBtn} onPress={() => setNotice(null)}>
+          <View style={[s.modal, mPad]}>
+            <Text style={s.modalTitle}>{state.notice?.title}</Text>
+            <Text style={s.modalSub}>{state.notice?.message}</Text>
+            <TouchableOpacity style={s.modalBtn}
+              onPress={() => dispatch({ type: 'SET_NOTICE', notice: null })}>
               <Text style={s.modalBtnTxt}>OK</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
+
     </KeyboardAvoidingView>
   );
 }
 
-// ── Styles ────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// STYLES
+// ─────────────────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
   container:  { flex: 1, backgroundColor: BG },
-
-  // Header
   header:     { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 10, gap: 8 },
   backHit:    { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
   backTxt:    { color: GOLD, fontSize: 24 },
@@ -858,18 +1007,16 @@ const s = StyleSheet.create({
   titleTxt:   { color: '#FFF', fontWeight: '800', fontSize: 16 },
   subTxt:     { color: '#555', fontSize: 12 },
   bar:        { width: '80%', height: 4, backgroundColor: '#1A1A1A', borderRadius: 10, marginTop: 5 },
-  barFill:    { height: '100%', borderRadius: 10, backgroundColor: GOLD },
+  barFill:    { height: '100%', borderRadius: 10 },
   finishBtn:  { backgroundColor: GREEN, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10, minHeight: 44, justifyContent: 'center', alignItems: 'center' },
   finishTxt:  { fontWeight: '900', color: '#000', fontSize: 12 },
 
-  // Quote
   quoteStrip: { paddingHorizontal: 16, paddingBottom: 8 },
-  quoteTxt:   { color: '#444', fontSize: 11, fontStyle: 'italic', textAlign: 'center' },
+  quoteTxt:   { color: '#3A3A3A', fontSize: 11, fontStyle: 'italic', textAlign: 'center' },
 
-  scroll:     { paddingTop: 4, flexGrow: 1 },
-  content:    { width: '100%', maxWidth: 440, alignSelf: 'center' },
+  scroll:    { paddingTop: 4, flexGrow: 1 },
+  content:   { width: '100%', maxWidth: 440, alignSelf: 'center' },
 
-  // Exercise card
   card:       { backgroundColor: CARD, borderRadius: 14, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#1C1C1C' },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
   typeTag:    { paddingHorizontal: 6, paddingVertical: 3, borderRadius: 5 },
@@ -877,21 +1024,18 @@ const s = StyleSheet.create({
   isolation:  { backgroundColor: '#1A1A1A' },
   typeTagTxt: { fontSize: 8, fontWeight: '900', letterSpacing: 1 },
   exName:     { color: '#FFF', fontWeight: '700', fontSize: 14, flex: 1 },
-  removeTouchable: { minWidth: 32, minHeight: 32, justifyContent: 'center', alignItems: 'center' },
+  removeTouchable:{ minWidth: 32, minHeight: 32, justifyContent: 'center', alignItems: 'center' },
   removeX:    { color: '#2C2C2C', fontSize: 18, fontWeight: '700' },
 
-  // Plateau badge
-  plateauBadge: { backgroundColor: '#1A1000', borderRadius: 8, padding: 8, marginBottom: 8, borderWidth: 1, borderColor: '#3D2B00' },
-  plateauTxt:   { color: AMBER, fontSize: 11, lineHeight: 16 },
+  plateauBadge:{ backgroundColor: '#1A1000', borderRadius: 8, padding: 8, marginBottom: 8, borderWidth: 1, borderColor: '#3D2B00' },
+  plateauTxt:  { color: AMBER, fontSize: 11, lineHeight: 16 },
 
-  // Rest + warmup row
   restRow:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   restHint:   { color: '#555', fontSize: 11 },
   restActions:{ flexDirection: 'row', gap: 12, alignItems: 'center' },
   warmupToggle:{ color: AMBER, fontSize: 11, fontWeight: '700' },
   restEdit:   { color: GOLD, fontSize: 11, fontWeight: '700' },
 
-  // Warmup box
   warmupBox:  { backgroundColor: '#0F0F0F', borderRadius: 8, padding: 10, marginBottom: 10, borderWidth: 1, borderColor: '#1C1C1C' },
   warmupTitle:{ color: '#555', fontSize: 9, fontWeight: '700', letterSpacing: 1, marginBottom: 8 },
   warmupRow:  { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
@@ -899,7 +1043,6 @@ const s = StyleSheet.create({
   warmupWeight:{ color: '#FFF', fontSize: 13, fontWeight: '700', width: 60 },
   warmupReps: { color: '#666', fontSize: 12 },
 
-  // Set row
   colHeader:  { flexDirection: 'row', alignItems: 'center', marginBottom: 6, paddingHorizontal: 2 },
   colTxt:     { color: '#333', fontSize: 10, fontWeight: '700', textAlign: 'center', textTransform: 'uppercase' },
   row:        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, minHeight: 48, paddingHorizontal: 2 },
@@ -912,16 +1055,13 @@ const s = StyleSheet.create({
   swipeRight: { backgroundColor: GREEN, justifyContent: 'center', alignItems: 'center', width: 80, borderRadius: 8, minHeight: 48 },
   swipeTxt:   { color: '#000', fontWeight: '800', fontSize: 12 },
 
-  // Add exercise
   addExBtn:   { borderStyle: 'dashed', borderWidth: 1, borderColor: '#2C2C2C', borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginBottom: 14 },
   addExTxt:   { color: GOLD, fontWeight: '800', fontSize: 14, letterSpacing: 1 },
 
-  // Notes
   notesCard:  { backgroundColor: CARD, borderRadius: 14, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#1C1C1C' },
   notesLabel: { color: '#444', fontSize: 10, fontWeight: '700', letterSpacing: 1.5, marginBottom: 10 },
   notesInput: { color: '#FFF', fontSize: 14, minHeight: 72, textAlignVertical: 'top' },
 
-  // Rest timer bar
   restBar:    { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#1C1400', borderTopWidth: 1, borderTopColor: GOLD + '44', paddingTop: 12, paddingBottom: 18, paddingHorizontal: 16 },
   restBarDone:{ backgroundColor: '#0D200D', borderTopColor: GREEN + '44' },
   restBarTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
@@ -934,7 +1074,6 @@ const s = StyleSheet.create({
   restBarFill:{ height: '100%', backgroundColor: GOLD, borderRadius: 3 },
   pausedLabel:{ color: AMBER, fontSize: 10, fontWeight: '700', textAlign: 'center', marginTop: 6, letterSpacing: 2 },
 
-  // Modals
   modalBg:    { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center', alignItems: 'center', ...(Platform.OS === 'web' ? { position: 'fixed' as any, top: 0, left: 0, right: 0, bottom: 0 } : {}) },
   modal:      { width: '92%', maxWidth: 400, backgroundColor: '#0F0F0F', padding: 22, borderRadius: 18, alignItems: 'center', borderWidth: 1, borderColor: GOLD + '22' },
   modalTitle: { color: '#FFF', fontWeight: '900', fontSize: 20, marginBottom: 6, textAlign: 'center' },
@@ -944,7 +1083,6 @@ const s = StyleSheet.create({
   modalBtnOutline:{ borderWidth: 1, borderColor: '#2C2C2C', paddingVertical: 12, width: '100%', alignItems: 'center', borderRadius: 10, marginTop: 10 },
   modalBtnSecondary:{ backgroundColor: '#1A1A1A' },
 
-  // Add exercise modal list
   addExGroupLabel:{ color: GOLD, fontSize: 11, fontWeight: '800', letterSpacing: 1.5, marginTop: 16, marginBottom: 6 },
   addExRow:       { flexDirection: 'row', alignItems: 'center', backgroundColor: '#161616', borderRadius: 10, padding: 12, marginBottom: 8, gap: 10 },
   addExRowAdded:  { opacity: 0.35 },
@@ -952,7 +1090,6 @@ const s = StyleSheet.create({
   addExName:      { color: '#DDD', fontSize: 14, flex: 1 },
   addExBadge:     { color: '#666', fontSize: 11 },
 
-  // Coach effort
   coachBlock: { marginBottom: 16, width: '100%' },
   coachExName:{ color: '#DDD', fontWeight: '700', marginBottom: 8, fontSize: 14 },
   chipRow:    { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
@@ -963,13 +1100,11 @@ const s = StyleSheet.create({
   grindRow:   { width: '100%', paddingVertical: 10 },
   grindTxt:   { color: '#888', fontSize: 13 },
 
-  // Rest preset
-  restPresetGrid:  { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginBottom: 8, width: '100%' },
-  restPresetBtn:   { backgroundColor: '#1A1A1A', paddingVertical: 12, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, borderColor: '#333', minWidth: 68, alignItems: 'center' },
+  restPresetGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginBottom: 8, width: '100%' },
+  restPresetBtn:  { backgroundColor: '#1A1A1A', paddingVertical: 12, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1, borderColor: '#333', minWidth: 68, alignItems: 'center' },
   restPresetActive:{ borderColor: GOLD, backgroundColor: '#2A1F00' },
-  restPresetTxt:   { color: '#FFF', fontWeight: '700', fontSize: 14 },
+  restPresetTxt:  { color: '#FFF', fontWeight: '700', fontSize: 14 },
 
-  // Success modal
   trophyBox:   { backgroundColor: '#1A1400', borderWidth: 1, borderColor: GOLD + '44', borderRadius: 12, padding: 12, marginBottom: 10, width: '100%' },
   trophyTitle: { color: GOLD, fontWeight: '800', fontSize: 13, marginBottom: 6 },
   trophyLine:  { color: '#FFD700', fontSize: 13 },
