@@ -1,35 +1,62 @@
 /**
- * coachLogic.js — Fixed
+ * coachLogic.js — Fixed & Extended
  *
- * BUG FIXED: weeklyBumpKg returned STEP_NORMAL * 2 (5 kg) when effort was 'easy'.
- *   A 5 kg jump per week is dangerous and unrealistic for most exercises —
- *   especially isolation work like curls or lateral raises. The safe ceiling
- *   for an easy session is one normal step (2.5 kg). Only genuinely elite
- *   compound movements can sustain more, and they would be flagged by the
- *   coach explicitly, not by a generic effort label.
- *   FIX: easy effort now returns STEP_NORMAL (2.5 kg) instead of STEP_NORMAL * 2.
+ * FIXES:
+ *   F1: proteinTargetGrams now uses experienceLevel (Beginner 1.6, Intermediate 1.8, Advanced 2.1 g/kg)
+ *       instead of goal only — per scientific recommendations.
+ *   F2: weeklyBumpKg now accepts isCompound flag and caps isolation exercises at 1.25 kg
+ *       (was 2.5 kg minimum for all, which is dangerous for curls / laterals).
+ *   F3: restGuidanceFromRepRange kept for backward compat but restGuidanceFromExercise
+ *       added (compound → 90-120s, isolation → 30-60s) as the primary function.
  */
 
-const STEP_NORMAL = 2.5;
+const STEP_COMPOUND  = 2.5;  // kg per week for compound lifts
+const STEP_ISOLATION = 1.25; // kg per week cap for isolation exercises
 
 function roundHalf(x) {
   return Math.round(x * 2) / 2;
 }
 
-/** @param {number[]} repRange */
+// ── Rest Guidance ──────────────────────────────────────────────────────────────
+
+/**
+ * Primary rest guidance — driven by compound vs isolation flag.
+ *   Compound → 90-120 s (spec requirement)
+ *   Isolation → 30-60 s  (spec requirement)
+ *   Core → 30-45 s
+ */
+function restGuidanceFromExercise(ex) {
+  const mg = String(ex?.muscleGroup || '').toLowerCase();
+  if (mg === 'core') {
+    return { label: 'Rest 30–45 s', secondsMin: 30, secondsMax: 45 };
+  }
+  if (ex?.isCompound) {
+    return { label: 'Rest 90–120 s', secondsMin: 90, secondsMax: 120 };
+  }
+  return { label: 'Rest 30–60 s', secondsMin: 30, secondsMax: 60 };
+}
+
+/**
+ * Legacy helper — kept so server.js mergePrevious doesn't break.
+ * Prefer restGuidanceFromExercise.
+ */
 function restGuidanceFromRepRange(repRange) {
-  const hi = Array.isArray(repRange) ? Number(repRange[1] ?? repRange[0] ?? 10) : 10;
-  if (hi <= 6) return { label: 'Rest 3–5 min', secondsMin: 180, secondsMax: 300 };
-  if (hi <= 10) return { label: 'Rest 90–120 s', secondsMin: 90, secondsMax: 120 };
+  const hi = Array.isArray(repRange)
+    ? Number(repRange[1] ?? repRange[0] ?? 10)
+    : 10;
+  if (hi <= 6) return { label: 'Rest 3–5 min',  secondsMin: 180, secondsMax: 300 };
+  if (hi <= 10) return { label: 'Rest 90–120 s', secondsMin: 90,  secondsMax: 120 };
   return { label: 'Rest 60–90 s', secondsMin: 60, secondsMax: 90 };
 }
+
+// ── Session Stats ──────────────────────────────────────────────────────────────
 
 function detailStats(ex) {
   const sets = ex.sets || [];
   let repSum = 0, maxR = 0, maxW = 0, n = 0;
   for (const s of sets) {
     if (!s.completed) continue;
-    const r = Number(s.reps) || 0;
+    const r = Number(s.reps)   || 0;
     const w = Number(s.weight) || 0;
     repSum += r;
     maxR = Math.max(maxR, r);
@@ -45,6 +72,8 @@ function normalizeEffort(raw) {
   if (e === 'max' || e === 'max effort' || e === 'maxeffort') return 'max';
   return 'challenging';
 }
+
+// ── Drop / Deload Logic ────────────────────────────────────────────────────────
 
 function isSessionDrop(prevEx, curEx) {
   if (!prevEx) return false;
@@ -115,6 +144,8 @@ function sessionHasAnyDrop(lastSnap, normalized) {
   return false;
 }
 
+// ── Strength Peaks ────────────────────────────────────────────────────────────
+
 function maxHistoricalWeightForId(user, exerciseId, excludeLastLog) {
   let m = 0;
   const logs = user.workoutLogs || [];
@@ -149,6 +180,8 @@ function computeStrengthPeaks(user, normalized) {
   return out;
 }
 
+// ── Nutrition ─────────────────────────────────────────────────────────────────
+
 function todayKeyUtc() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -156,48 +189,90 @@ function todayKeyUtc() {
 function resetNutritionIfNewDay(user) {
   const t = todayKeyUtc();
   if (user.nutritionDayKey !== t) {
-    user.nutritionDayKey = t;
+    user.nutritionDayKey   = t;
     user.proteinGramsToday = 0;
-    user.dietOnTrackToday = false;
+    user.dietOnTrackToday  = false;
+  }
+  if (user.calorieDayKey !== t) {
+    user.calorieDayKey       = t;
+    user.caloriesLoggedToday = 0;
   }
 }
 
+/**
+ * FIX F1: Protein target is now based on experienceLevel, not goal alone.
+ *
+ * Scientific basis (ISSN position stand):
+ *   Beginner    → 1.6 g/kg  (lower due to higher muscle protein synthesis response)
+ *   Intermediate→ 1.8 g/kg
+ *   Advanced    → 2.0–2.2 g/kg (higher need to drive further adaptation)
+ *
+ * The upper bound also increases slightly for fat loss (preserve LBM).
+ */
 function proteinTargetGrams(user) {
-  const bw = Number(user.weight) || 75;
-  const goal = String(user.goal || '').toLowerCase();
-  const mult = goal.includes('fat') ? 1.7 : goal.includes('strength') ? 2.0 : 1.85;
+  const bw    = Number(user.weight) || 75;
+  const level = String(user.experienceLevel || '').toLowerCase();
+  const goal  = String(user.goal || '').toLowerCase();
+
+  let mult;
+  if (level.includes('advanced')) {
+    mult = goal.includes('fat') ? 2.2 : 2.0;
+  } else if (level.includes('intermediate')) {
+    mult = goal.includes('fat') ? 2.0 : 1.8;
+  } else {
+    // beginner
+    mult = goal.includes('fat') ? 1.8 : 1.6;
+  }
+
   return Math.round(bw * mult);
 }
 
 function buildNutritionPayload(user) {
   resetNutritionIfNewDay(user);
-  const target = proteinTargetGrams(user);
-  const logged = Number(user.proteinGramsToday) || 0;
+  const proteinTarget  = proteinTargetGrams(user);
+  const proteinLogged  = Number(user.proteinGramsToday) || 0;
+  const calTarget      = Number(user.targetCalories) || 0;
+  const calLogged      = Number(user.caloriesLoggedToday) || 0;
   return {
-    proteinTargetGrams: target,
-    proteinLoggedGrams: logged,
-    dietOnTrack: !!user.dietOnTrackToday,
-    proteinRemainingGrams: Math.max(0, target - logged),
+    proteinTargetGrams:     proteinTarget,
+    proteinLoggedGrams:     proteinLogged,
+    proteinRemainingGrams:  Math.max(0, proteinTarget - proteinLogged),
+    dietOnTrack:            !!user.dietOnTrackToday,
+    calorieTarget:          calTarget,
+    caloriesLogged:         calLogged,
+    caloriesRemaining:      Math.max(0, calTarget - calLogged),
   };
 }
 
+// ── Progressive Overload Bump ────────────────────────────────────────────────
+
 /**
- * FIX: 'easy' now returns STEP_NORMAL (2.5 kg), not STEP_NORMAL * 2 (5 kg).
- * A 5 kg weekly jump is dangerous for isolation exercises and unrealistic
- * even for most compound lifts. The correct trainer response to an easy
- * session is one normal progression step, not two.
+ * FIX F2: weeklyBumpKg now accepts isCompound.
+ *   Compound lifts: max 2.5 kg bump (was already correct).
+ *   Isolation lifts: capped at 1.25 kg (was also 2.5 kg — too aggressive).
+ *
+ * Under effort-based scaling:
+ *   max effort  → smaller bump (recovery at limit)
+ *   easy        → normal step (already maxed)
+ *   challenging → normal step (sweet spot)
+ *   grind       → 0 (skip until technique recovers)
  */
-function weeklyBumpKg(efforts, anyGrind) {
+function weeklyBumpKg(efforts, anyGrind, isCompound = true) {
   if (anyGrind) return 0;
+
+  const STEP = isCompound ? STEP_COMPOUND : STEP_ISOLATION;
+
   const list = (efforts || []).map((e) => normalizeEffort(e)).filter(Boolean);
-  if (!list.length) return STEP_NORMAL;
-  if (list.includes('max')) return 1.25;
-  if (list.includes('easy')) return STEP_NORMAL; // was STEP_NORMAL * 2 — too aggressive
-  return STEP_NORMAL;
+  if (!list.length) return STEP;
+  if (list.includes('max')) return STEP / 2;   // half step at limit
+  return STEP;                                  // easy or challenging → full step
 }
+
+// ─── EXPORTS ──────────────────────────────────────────────────────────────────
 
 module.exports = {
   restGuidanceFromRepRange,
+  restGuidanceFromExercise,
   detailStats,
   normalizeEffort,
   isSessionDrop,

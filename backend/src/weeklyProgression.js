@@ -114,10 +114,12 @@ function applyProgressionFromWeekLogs(user, weekKey) {
       const minR = Number(repRange[0]) ?? 8;
       const maxR = Number(repRange[1]) ?? 12;
       const avgReps = row.repSum / row.setCount;
+      const isCompound = !!ex.isCompound;
 
       let next = tw;
       if (avgReps >= maxR) {
-        const add = weeklyBumpKg(row.efforts, row.anyGrind);
+        // FIX: pass isCompound so isolation exercises are capped at 1.25 kg
+        const add = weeklyBumpKg(row.efforts, row.anyGrind, isCompound);
         if (add > 0) next = tw + add;
       } else if (avgReps < minR) {
         next = tw - 2.5;

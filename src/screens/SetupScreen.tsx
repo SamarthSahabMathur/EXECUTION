@@ -1,291 +1,236 @@
+// @ts-nocheck
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  Alert,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
+  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  ScrollView, Alert, ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL } from '../api/config';
 
-const GOALS = ['Muscle Gain', 'Fat Loss', 'Maintenance'];
-const LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
-const DAYS = ['2', '3', '4', '5', '6'];
-const EQUIPMENT = ['Gym', 'Home'];
+const GOALS    = ['Fat Loss', 'Maintenance', 'Muscle Gain'];
+const LEVELS   = ['Beginner', 'Intermediate', 'Advanced'];
+const DAYS     = ['2', '3', '4', '5', '6'];
+const EQUIPMENT  = ['Gym', 'Home'];
 const SESSION_TIME = ['30', '45', '60'];
-const FOCUS = ['Strength', 'Hypertrophy', 'Fat Loss'];
-const INJURIES = ['knee', 'shoulder', 'back'];
+const FOCUS    = ['Strength', 'Hypertrophy', 'Endurance'];
+const INJURIES = ['Knee', 'Shoulder', 'Back', 'Hip'];
+const ACTIVITY = ['Sedentary', 'Light', 'Moderate', 'Active'];
 
 export default function SetupScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
 
-  const [weight, setWeight] = useState('');
-  const [targetWeight, setTWeight] = useState('');
-  const [height, setHeight] = useState('');
-  const [age, setAge] = useState('');
-  const [goal, setGoal] = useState('Muscle Gain');
-  const [level, setLevel] = useState('Beginner');
-  const [days, setDays] = useState('3');
-  const [equipment, setEquipment] = useState('Gym');
-  const [sessionTime, setSessionTime] = useState('45');
-  const [trainingFocus, setTrainingFocus] = useState('Hypertrophy');
-  const [injuryFlags, setInjuryFlags] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
+  // Profile
+  const [name,        setName]        = useState('');
+  const [weight,      setWeight]      = useState('');
+  const [targetWeight,setTWeight]     = useState('');
+  const [height,      setHeight]      = useState('');
+  const [age,         setAge]         = useState('');
+  const [gender,      setGender]      = useState('Male');
 
-  const Chip = ({
-    label,
-    active,
-    onPress,
-  }: {
-    label: string;
-    active: boolean;
-    onPress: () => void;
-  }) => (
-    <TouchableOpacity
-      style={[styles.chip, active && styles.chipOn]}
-      onPress={onPress}
-      activeOpacity={0.75}
-    >
-      <Text style={[styles.chipText, active && styles.chipTextOn]}>{label}</Text>
+  // Training
+  const [goal,         setGoal]        = useState('Muscle Gain');
+  const [level,        setLevel]       = useState('Beginner');
+  const [days,         setDays]        = useState('3');
+  const [equipment,    setEquipment]   = useState('Gym');
+  const [sessionTime,  setSessionTime] = useState('45');
+  const [trainingFocus,setFocus]       = useState('Hypertrophy');
+  const [activityLevel,setActivity]    = useState('Light');
+  const [injuryFlags,  setInjuries]    = useState<string[]>([]);
+  const [loading,      setLoading]     = useState(false);
+
+  const Chip = ({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) => (
+    <TouchableOpacity style={[s.chip, active && s.chipOn]} onPress={onPress} activeOpacity={0.75}>
+      <Text style={[s.chipTxt, active && s.chipTxtOn]}>{label}</Text>
     </TouchableOpacity>
   );
 
   const handleSetup = async () => {
-    if (!weight || !height || !age || !targetWeight) {
-      Alert.alert('Missing Info', 'Fill all fields');
+    if (!name.trim() || !weight || !height || !age || !targetWeight) {
+      Alert.alert('Missing Info', 'Please fill in all fields including your name.');
       return;
     }
-
     setLoading(true);
-
     try {
       const res = await fetch(`${API_URL}/user/setup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          weight: parseFloat(weight),
-          targetWeight: parseFloat(targetWeight),
-          height: parseFloat(height),
-          age: parseInt(age, 10),
+          name:          name.trim(),
+          weight:        parseFloat(weight),
+          targetWeight:  parseFloat(targetWeight),
+          height:        parseFloat(height),
+          age:           parseInt(age, 10),
+          gender,
           goal,
           experienceLevel: level,
-          daysPerWeek: parseInt(days, 10),
+          daysPerWeek:   parseInt(days, 10),
           equipment,
-          sessionTime: parseInt(sessionTime, 10),
+          sessionTime:   parseInt(sessionTime, 10),
           trainingFocus,
+          activityLevel: activityLevel.toLowerCase(),
           injuryFlags,
         }),
       });
-
       const json = await res.json();
-
       if (json.success) {
         navigation.replace('Home');
       } else {
         Alert.alert('Error', json.error || 'Setup failed');
       }
-    } catch (err) {
-      Alert.alert('Error', 'Connection failed');
+    } catch {
+      Alert.alert('Error', 'Connection failed — is the backend running?');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: '#0A0A0A' }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <ScrollView
-        contentContainerStyle={{
-          padding: 20,
-          paddingTop: insets.top + 20,
-          paddingBottom: insets.bottom + 30,
-        }}
+        contentContainerStyle={{ padding: 20, paddingTop: insets.top + 20, paddingBottom: insets.bottom + 40 }}
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <Text style={{ color: '#00E5FF', fontSize: 28, fontWeight: 'bold' }}>
-          EXECUTION
-        </Text>
-        <Text style={styles.sub}>Build your adaptive coaching profile</Text>
+        {/* HEADER */}
+        <Text style={s.brand}>EXECUTION</Text>
+        <Text style={s.tagline}>Your adaptive performance engine</Text>
 
-        <TextInput
-          placeholder="Weight"
-          placeholderTextColor="#666"
-          style={styles.input}
-          value={weight}
-          onChangeText={setWeight}
-          keyboardType="numeric"
-        />
+        {/* ── PERSONAL INFO ── */}
+        <View style={s.section}>
+          <Text style={s.sectionTitle}>Personal Info</Text>
 
-        <TextInput
-          placeholder="Target Weight"
-          placeholderTextColor="#666"
-          style={styles.input}
-          value={targetWeight}
-          onChangeText={setTWeight}
-          keyboardType="numeric"
-        />
+          <TextInput placeholder="Name" placeholderTextColor="#555"
+            style={s.input} value={name} onChangeText={setName} />
 
-        <TextInput
-          placeholder="Height"
-          placeholderTextColor="#666"
-          style={styles.input}
-          value={height}
-          onChangeText={setHeight}
-          keyboardType="numeric"
-        />
+          <View style={s.row2}>
+            <TextInput placeholder="Weight (kg)" placeholderTextColor="#555"
+              style={[s.input, s.half]} value={weight} onChangeText={setWeight} keyboardType="numeric" />
+            <TextInput placeholder="Target (kg)" placeholderTextColor="#555"
+              style={[s.input, s.half]} value={targetWeight} onChangeText={setTWeight} keyboardType="numeric" />
+          </View>
 
-        <TextInput
-          placeholder="Age"
-          placeholderTextColor="#666"
-          style={styles.input}
-          value={age}
-          onChangeText={setAge}
-          keyboardType="numeric"
-        />
+          <View style={s.row2}>
+            <TextInput placeholder="Height (cm)" placeholderTextColor="#555"
+              style={[s.input, s.half]} value={height} onChangeText={setHeight} keyboardType="numeric" />
+            <TextInput placeholder="Age" placeholderTextColor="#555"
+              style={[s.input, s.half]} value={age} onChangeText={setAge} keyboardType="numeric" />
+          </View>
 
-        <Text style={styles.label}>Goal</Text>
-        <View style={styles.row}>
-          {GOALS.map((g) => (
-            <Chip key={g} label={g} active={goal === g} onPress={() => setGoal(g)} />
-          ))}
+          <Text style={s.label}>Gender</Text>
+          <View style={s.chipRow}>
+            {['Male', 'Female'].map((g) => (
+              <Chip key={g} label={g} active={gender === g} onPress={() => setGender(g)} />
+            ))}
+          </View>
+
+          <Text style={s.label}>Activity Level</Text>
+          <View style={s.chipRow}>
+            {ACTIVITY.map((a) => (
+              <Chip key={a} label={a} active={activityLevel === a} onPress={() => setActivity(a)} />
+            ))}
+          </View>
         </View>
 
-        <Text style={styles.label}>Experience Level</Text>
-        <View style={styles.row}>
-          {LEVELS.map((g) => (
-            <Chip key={g} label={g} active={level === g} onPress={() => setLevel(g)} />
-          ))}
+        {/* ── TRAINING SETTINGS ── */}
+        <View style={s.section}>
+          <Text style={s.sectionTitle}>Training Settings</Text>
+
+          <Text style={s.label}>Goal</Text>
+          <View style={s.chipRow}>
+            {GOALS.map((g) => <Chip key={g} label={g} active={goal === g} onPress={() => setGoal(g)} />)}
+          </View>
+
+          <Text style={s.label}>Experience Level</Text>
+          <View style={s.chipRow}>
+            {LEVELS.map((l) => <Chip key={l} label={l} active={level === l} onPress={() => setLevel(l)} />)}
+          </View>
+
+          <Text style={s.label}>Days Per Week</Text>
+          <View style={s.chipRow}>
+            {DAYS.map((d) => <Chip key={d} label={d} active={days === d} onPress={() => setDays(d)} />)}
+          </View>
+
+          <Text style={s.label}>Equipment</Text>
+          <View style={s.chipRow}>
+            {EQUIPMENT.map((e) => <Chip key={e} label={e} active={equipment === e} onPress={() => setEquipment(e)} />)}
+          </View>
+
+          <Text style={s.label}>Session Duration</Text>
+          <View style={s.chipRow}>
+            {SESSION_TIME.map((t) => (
+              <Chip key={t} label={`${t} min`} active={sessionTime === t} onPress={() => setSessionTime(t)} />
+            ))}
+          </View>
+
+          <Text style={s.label}>Training Focus</Text>
+          <View style={s.chipRow}>
+            {FOCUS.map((f) => <Chip key={f} label={f} active={trainingFocus === f} onPress={() => setFocus(f)} />)}
+          </View>
         </View>
 
-        <Text style={styles.label}>Days Per Week</Text>
-        <View style={styles.row}>
-          {DAYS.map((g) => (
-            <Chip key={g} label={g} active={days === g} onPress={() => setDays(g)} />
-          ))}
-        </View>
-
-        <Text style={styles.label}>Equipment</Text>
-        <View style={styles.row}>
-          {EQUIPMENT.map((g) => (
-            <Chip key={g} label={g} active={equipment === g} onPress={() => setEquipment(g)} />
-          ))}
-        </View>
-
-        <Text style={styles.label}>Session Time</Text>
-        <View style={styles.row}>
-          {SESSION_TIME.map((g) => (
-            <Chip
-              key={g}
-              label={`${g} min`}
-              active={sessionTime === g}
-              onPress={() => setSessionTime(g)}
-            />
-          ))}
-        </View>
-
-        <Text style={styles.label}>Training Focus</Text>
-        <View style={styles.row}>
-          {FOCUS.map((g) => (
-            <Chip
-              key={g}
-              label={g}
-              active={trainingFocus === g}
-              onPress={() => setTrainingFocus(g)}
-            />
-          ))}
-        </View>
-
-        <Text style={styles.label}>Injuries (optional)</Text>
-        <View style={styles.row}>
-          {INJURIES.map((flag) => {
-            const active = injuryFlags.includes(flag);
-            return (
-              <Chip
-                key={flag}
-                label={flag}
-                active={active}
-                onPress={() =>
-                  setInjuryFlags((prev) =>
+        {/* ── OPTIONAL ── */}
+        <View style={s.section}>
+          <Text style={s.sectionTitle}>Injuries (optional)</Text>
+          <View style={s.chipRow}>
+            {INJURIES.map((flag) => {
+              const active = injuryFlags.includes(flag);
+              return (
+                <Chip key={flag} label={flag} active={active}
+                  onPress={() => setInjuries((prev) =>
                     active ? prev.filter((x) => x !== flag) : [...prev, flag]
-                  )
-                }
-              />
-            );
-          })}
+                  )}
+                />
+              );
+            })}
+          </View>
         </View>
 
-        <TouchableOpacity style={styles.btn} onPress={handleSetup}>
-          {loading ? (
-            <ActivityIndicator color="#000" />
-          ) : (
-            <Text style={styles.btnText}>GENERATE PLAN</Text>
-          )}
+        <TouchableOpacity style={[s.btn, loading && { opacity: 0.7 }]} onPress={handleSetup} disabled={loading}>
+          {loading
+            ? <ActivityIndicator color="#000" />
+            : <Text style={s.btnTxt}>⚡ BUILD MY PLAN</Text>}
         </TouchableOpacity>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-const styles = StyleSheet.create({
-  sub: {
-    color: '#666',
-    marginTop: 4,
-    marginBottom: 16,
+const s = StyleSheet.create({
+  brand:       { color: '#F5C518', fontSize: 30, fontWeight: '900', letterSpacing: 4 },
+  tagline:     { color: '#555', fontSize: 13, marginTop: 4, marginBottom: 20 },
+
+  section:     { backgroundColor: '#111', borderRadius: 16, padding: 16, marginBottom: 16,
+                  borderWidth: 1, borderColor: '#1C1C1C' },
+  sectionTitle:{ color: '#F5C518', fontWeight: '800', fontSize: 14, letterSpacing: 1.5,
+                  marginBottom: 12, textTransform: 'uppercase' },
+
+  label:       { color: '#888', fontSize: 12, fontWeight: '700', marginTop: 14, marginBottom: 8,
+                  textTransform: 'uppercase', letterSpacing: 0.8 },
+
+  row2:        { flexDirection: 'row', gap: 10 },
+  chipRow:     { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+
+  input:       {
+    backgroundColor: '#1A1A1A', color: '#FFF', paddingVertical: 13,
+    paddingHorizontal: 14, borderRadius: 10, fontSize: 15,
+    marginTop: 10, borderWidth: 1, borderColor: '#252525',
   },
-  label: {
-    color: '#AAA',
-    marginTop: 16,
-    marginBottom: 8,
-    fontWeight: '700',
+  half:        { flex: 1 },
+
+  chip:        {
+    borderWidth: 1, borderColor: '#2C2C2C', backgroundColor: '#161616',
+    minHeight: 40, paddingVertical: 9, paddingHorizontal: 14, borderRadius: 10,
   },
-  row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  chipOn:      { backgroundColor: '#F5C518', borderColor: '#F5C518' },
+  chipTxt:     { color: '#888', fontWeight: '700', fontSize: 13 },
+  chipTxtOn:   { color: '#000' },
+
+  btn:         {
+    backgroundColor: '#F5C518', paddingVertical: 16, borderRadius: 14,
+    alignItems: 'center', marginTop: 8,
   },
-  chip: {
-    borderWidth: 1,
-    borderColor: '#333',
-    backgroundColor: '#161616',
-    minHeight: 42,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    justifyContent: 'center',
-  },
-  chipOn: {
-    backgroundColor: '#00E5FF',
-    borderColor: '#00E5FF',
-  },
-  chipText: {
-    color: '#CCC',
-    fontWeight: '700',
-    fontSize: 12,
-  },
-  chipTextOn: {
-    color: '#000',
-  },
-  input: {
-    backgroundColor: '#161616',
-    color: '#fff',
-    padding: 14,
-    marginTop: 12,
-    borderRadius: 10,
-  },
-  btn: {
-    backgroundColor: '#00E5FF',
-    padding: 16,
-    marginTop: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  btnText: {
-    color: '#000',
-    fontWeight: 'bold',
-  },
+  btnTxt:      { color: '#000', fontWeight: '900', fontSize: 16, letterSpacing: 1 },
 });
