@@ -537,7 +537,7 @@ api.post('/workout/log', async (req, res) => {
         }))
       : [];
 
-    const normalized = exercises.map((ex: any) => {
+    const normalized = exercises.map((ex) => {
       const top = hitsTopRepRangeFromPayload(ex);
       return {
         id:           String(ex.id   || '').slice(0, 60),
@@ -547,7 +547,7 @@ api.post('/workout/log', async (req, res) => {
         repRange:     Array.isArray(ex.repRange) ? ex.repRange.slice(0, 2).map(Number) : [8, 12],
         targetWeight: Math.min(500, Math.max(0, Number(ex.targetWeight) || 0)),
         targetSets:   Math.min(10,  Math.max(1, Number(ex.targetSets)   || 3)),
-        sets: (ex.sets || []).slice(0, 10).map((s: any) => ({
+        sets: (ex.sets || []).slice(0, 10).map((s) => ({
           weight:    Math.min(300, Math.max(0, Number(s.weight) || 0)),
           reps:      Math.min(100, Math.max(1, Number(s.reps)  || 1)),
           completed: !!s.completed,
@@ -930,12 +930,12 @@ api.get('/progress/summary', async (req, res) => {
     const logs = user.workoutLogs || [];
 
     // Strength progress: compare last 2 sessions for each exercise
-    const strengthMap: Record<string, number[]> = {};
+    const strengthMap = {};
     for (const log of logs.slice(-10)) {
       for (const ex of (log.exercises || [])) {
-        const done = (ex.sets || []).filter((s: any) => s.completed && Number(s.weight) > 0);
+        const done = (ex.sets || []).filter((s) => s.completed && Number(s.weight) > 0);
         if (!done.length) continue;
-        const maxW = Math.max(...done.map((s: any) => Number(s.weight)));
+        const maxW = Math.max(...done.map((s) => Number(s.weight)));
         if (!strengthMap[ex.name]) strengthMap[ex.name] = [];
         strengthMap[ex.name].push(maxW);
       }
@@ -990,13 +990,13 @@ api.get('/workout/history', async (_req, res) => {
     const sessions = (user.workoutLogs || [])
       .slice(-15)
       .reverse()
-      .map((log: any) => ({
+      .map((log) => ({
         date:       log.date,
         dayName:    log.dayName,
         notes:      log.notes || '',
-        totalSets:  (log.exercises || []).reduce((a: number, ex: any) => a + (ex.sets || []).length, 0),
-        doneSets:   (log.exercises || []).reduce((a: number, ex: any) =>
-          a + (ex.sets || []).filter((s: any) => s.completed).length, 0),
+        totalSets:  (log.exercises || []).reduce((a, ex) => a + (ex.sets || []).length, 0),
+        doneSets:   (log.exercises || []).reduce((a, ex) =>
+          a + (ex.sets || []).filter((s) => s.completed).length, 0),
         improvements: (log.improvementLines || []).slice(0, 3),
       }));
 

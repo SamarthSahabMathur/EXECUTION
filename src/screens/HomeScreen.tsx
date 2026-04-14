@@ -13,9 +13,9 @@ import { API_URL } from '../api/config';
 const CACHE_KEY = 'execution_home_cache_v1';
 
 
-const GOLD  = '#F5C518';
-const BG    = '#0A0A0A';
-const CARD  = '#111';
+const GOLD = '#F5C518';
+const BG = '#0A0A0A';
+const CARD = '#111';
 
 const QUOTES = [
   'Discipline beats motivation every time.',
@@ -28,6 +28,28 @@ const QUOTES = [
   'Strong is not a look. It is a decision.',
   'Champions train. Losers complain.',
   'Show up. Do the work. Repeat.',
+
+  // NEW (high-quality additions)
+  'Consistency builds what motivation cannot.',
+  'Progress is earned, not given.',
+  'Small improvements daily lead to big results.',
+  'You don’t find willpower — you build it.',
+  'Strength comes from doing what you thought you couldn’t.',
+  'The last rep is where growth begins.',
+  'Hard days create strong bodies.',
+  'Results happen when excuses stop.',
+  'Train like it matters — because it does.',
+  'You either suffer the pain of discipline or regret.',
+  'No shortcuts. Just work.',
+  'Effort is the only guarantee.',
+  'What feels hard today becomes your warm-up tomorrow.',
+  'Your future body is built in today’s session.',
+  'Focus on form. Progress will follow.',
+  'Don’t count reps — make reps count.',
+  'If it was easy, it wouldn’t change you.',
+  'Strength is built one set at a time.',
+  'The work you avoid is the work you need.',
+  'Stay consistent. Results will come.',
 ];
 
 function randomQuote() {
@@ -38,35 +60,35 @@ export default function HomeScreen({ navigation }: any) {
   const insets = useSafeAreaInsets();
 
   // ── Data state ────────────────────────────────────────────────────────────
-  const [workout,           setWorkout]           = useState<any>(null);
-  const [nutrition,         setNutrition]         = useState<any>(null);
-  const [lastSessionWins,   setLastSessionWins]   = useState<string[]>([]);
-  const [lastCoachNotes,    setLastCoachNotes]    = useState<any>(null);
-  const [streak,            setStreak]            = useState(0);
-  const [bestStreak,        setBestStreak]        = useState(0);
-  const [completedToday,    setCompletedToday]    = useState(false);
-  const [weeklyRate,        setWeeklyRate]        = useState(0);
-  const [last7Days,         setLast7Days]         = useState<{ date: string; completed: boolean }[]>([]);
-  const [totalStars,        setTotalStars]        = useState(0);
-  const [trophyCount,       setTrophyCount]       = useState(0);
+  const [workout, setWorkout] = useState<any>(null);
+  const [nutrition, setNutrition] = useState<any>(null);
+  const [lastSessionWins, setLastSessionWins] = useState<string[]>([]);
+  const [lastCoachNotes, setLastCoachNotes] = useState<any>(null);
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [completedToday, setCompletedToday] = useState(false);
+  const [weeklyRate, setWeeklyRate] = useState(0);
+  const [last7Days, setLast7Days] = useState<{ date: string; completed: boolean }[]>([]);
+  const [totalStars, setTotalStars] = useState(0);
+  const [trophyCount, setTrophyCount] = useState(0);
 
   // ── Loading state ─────────────────────────────────────────────────────────
-  const [loading,       setLoading]       = useState(true);
-  const [slowMsg,       setSlowMsg]       = useState(false);
-  const [refreshing,    setRefreshing]    = useState(false);
-  const [loadError,     setLoadError]     = useState(false);
-  const [refreshError,  setRefreshError]  = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [slowMsg, setSlowMsg] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
 
   // ── Body weight modal ─────────────────────────────────────────────────────
-  const [bwModal,  setBwModal]  = useState(false);
-  const [bwInput,  setBwInput]  = useState('');
+  const [bwModal, setBwModal] = useState(false);
+  const [bwInput, setBwInput] = useState('');
   const [bwSaving, setBwSaving] = useState(false);
 
   // ── Motivational quote (refreshed on each focus) ──────────────────────────
   const [dailyQuote, setDailyQuote] = useState(randomQuote());
 
 
-  const pulse      = useRef(new Animated.Value(0.85)).current;
+  const pulse = useRef(new Animated.Value(0.85)).current;
   const workoutRef = useRef<any>(null);
   workoutRef.current = workout;
 
@@ -75,7 +97,7 @@ export default function HomeScreen({ navigation }: any) {
     if (!loading) return;
     const anim = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1,    duration: 800, useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 1, duration: 800, useNativeDriver: true }),
         Animated.timing(pulse, { toValue: 0.82, duration: 800, useNativeDriver: true }),
       ])
     );
@@ -101,7 +123,7 @@ export default function HomeScreen({ navigation }: any) {
         // Show cold-start message after 6s — Render free tier takes ~30s to wake
         slowTimer = setTimeout(() => setSlowMsg(true), 6000);
       }
-      const res  = await fetch(`${API_URL}/workout/today`);
+      const res = await fetch(`${API_URL}/workout/today`);
       const json = await res.json().catch(() => ({}));
       if (json.needsSetup) { navigation.replace('Setup'); return; }
       if (!res.ok) { hadData ? setRefreshError(true) : setLoadError(true); return; }
@@ -119,17 +141,17 @@ export default function HomeScreen({ navigation }: any) {
         setTrophyCount(json.trophyCount || 0);
         // Write to local cache — next cold open will feel instant
         AsyncStorage.setItem(CACHE_KEY, JSON.stringify({
-          workout:         json.data,
-          nutrition:       json.nutrition,
+          workout: json.data,
+          nutrition: json.nutrition,
           lastSessionWins: json.lastSessionHighlights || [],
-          streak:          json.streak || 0,
-          bestStreak:      json.bestStreak || 0,
-          completedToday:  json.completedToday || false,
-          weeklyRate:      json.weeklyCompletionRate || 0,
-          last7Days:       json.last7Days || [],
-          totalStars:      json.totalStars || 0,
-          trophyCount:     json.trophyCount || 0,
-        })).catch(() => {});
+          streak: json.streak || 0,
+          bestStreak: json.bestStreak || 0,
+          completedToday: json.completedToday || false,
+          weeklyRate: json.weeklyCompletionRate || 0,
+          last7Days: json.last7Days || [],
+          totalStars: json.totalStars || 0,
+          trophyCount: json.trophyCount || 0,
+        })).catch(() => { });
       } else {
         navigation.replace('Setup');
       }
@@ -147,7 +169,7 @@ export default function HomeScreen({ navigation }: any) {
 
   // Ping server on mount to pre-warm Render (fire and forget)
   useEffect(() => {
-    fetch(`${API_URL}/health`).catch(() => {});
+    fetch(`${API_URL}/health`).catch(() => { });
   }, []);
 
   // Load cache immediately on mount (makes app feel instant even with cold Render)
@@ -171,7 +193,7 @@ export default function HomeScreen({ navigation }: any) {
           }
         } catch { /* corrupt cache — ignore, will be overwritten */ }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useFocusEffect(useCallback(() => {
@@ -417,115 +439,121 @@ export default function HomeScreen({ navigation }: any) {
 }
 
 const s = StyleSheet.create({
-  bg:     { flex: 1, backgroundColor: BG },
+  bg: { flex: 1, backgroundColor: BG },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: BG },
   loadingTxt: { color: '#888', marginTop: 20 },
-  retryBtn:   { backgroundColor: GOLD, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10 },
+  retryBtn: { backgroundColor: GOLD, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 10 },
 
   content: { paddingHorizontal: 16, paddingTop: 8 },
 
-  header:      { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start',
-                  paddingHorizontal: 16, paddingBottom: 12 },
-  brand:       { color: GOLD, fontSize: 22, fontWeight: '900', letterSpacing: 3 },
-  subhead:     { color: '#444', fontSize: 11, marginTop: 2 },
+  header: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start',
+    paddingHorizontal: 16, paddingBottom: 12
+  },
+  brand: { color: GOLD, fontSize: 22, fontWeight: '900', letterSpacing: 3 },
+  subhead: { color: '#444', fontSize: 11, marginTop: 2 },
   headerRight: { alignItems: 'flex-end', gap: 4 },
-  starBadge:   { color: GOLD, fontWeight: '800', fontSize: 14 },
+  starBadge: { color: GOLD, fontWeight: '800', fontSize: 14 },
   trophyBadge: { color: '#FFD700', fontWeight: '700', fontSize: 13 },
 
   // Streak card
-  streakCard:  {
+  streakCard: {
     backgroundColor: CARD, borderRadius: 18, padding: 18,
     flexDirection: 'row', justifyContent: 'space-between',
     marginBottom: 12, borderWidth: 1, borderColor: '#1C1C1C',
   },
-  streakLeft:  {},
-  streakNum:   { color: GOLD, fontSize: 52, fontWeight: '900', lineHeight: 56 },
+  streakLeft: {},
+  streakNum: { color: GOLD, fontSize: 52, fontWeight: '900', lineHeight: 56 },
   streakLabel: { color: '#FFF', fontWeight: '700', fontSize: 15 },
-  bestStreakTxt:{ color: '#555', fontSize: 12, marginTop: 4 },
+  bestStreakTxt: { color: '#555', fontSize: 12, marginTop: 4 },
   streakRight: { alignItems: 'flex-end', justifyContent: 'space-between' },
-  doneBadge:   { backgroundColor: '#0F2E0F', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: '#1A5C1A' },
-  doneTxt:     { color: '#4CAF50', fontWeight: '700', fontSize: 12 },
-  weekPct:     { color: '#FFF', fontSize: 24, fontWeight: '800' },
-  weekLabel:   { color: '#555', fontSize: 11 },
-  dotRow:      { flexDirection: 'row', gap: 6, marginTop: 4 },
-  dot:         { width: 10, height: 10, borderRadius: 5 },
-  dotOn:       { backgroundColor: GOLD },
-  dotOff:      { backgroundColor: '#2A2A2A' },
+  doneBadge: { backgroundColor: '#0F2E0F', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 1, borderColor: '#1A5C1A' },
+  doneTxt: { color: '#4CAF50', fontWeight: '700', fontSize: 12 },
+  weekPct: { color: '#FFF', fontSize: 24, fontWeight: '800' },
+  weekLabel: { color: '#555', fontSize: 11 },
+  dotRow: { flexDirection: 'row', gap: 6, marginTop: 4 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  dotOn: { backgroundColor: GOLD },
+  dotOff: { backgroundColor: '#2A2A2A' },
 
   // Alert card
-  alertCard:   {
+  alertCard: {
     backgroundColor: '#1A1000', borderWidth: 1, borderColor: '#3D2B00',
     borderRadius: 12, padding: 12, marginBottom: 12,
   },
-  alertLine:   { color: '#FFB74D', fontSize: 13, lineHeight: 20 },
+  alertLine: { color: '#FFB74D', fontSize: 13, lineHeight: 20 },
 
   // Wins card
-  winsCard:    {
+  winsCard: {
     backgroundColor: '#0D1A0D', borderWidth: 1, borderColor: '#1A3C1A',
     borderRadius: 12, padding: 14, marginBottom: 12,
   },
-  winsTitle:   { color: '#4CAF50', fontWeight: '800', fontSize: 13, letterSpacing: 1, marginBottom: 8 },
-  winLine:     { color: '#B9F6CA', fontSize: 13, lineHeight: 22 },
+  winsTitle: { color: '#4CAF50', fontWeight: '800', fontSize: 13, letterSpacing: 1, marginBottom: 8 },
+  winLine: { color: '#B9F6CA', fontSize: 13, lineHeight: 22 },
 
   // Workout card
   workoutCard: {
     backgroundColor: CARD, borderRadius: 18, padding: 18,
     marginBottom: 12, borderWidth: 1, borderColor: '#1C1C1C',
   },
-  workoutTitle:{ color: '#FFF', fontSize: 20, fontWeight: '900', marginBottom: 2 },
-  workoutSub:  { color: '#555', fontSize: 12, marginBottom: 16 },
-  exList:      { gap: 10, marginBottom: 18 },
-  exRow:       { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  typeDot:     { width: 8, height: 8, borderRadius: 4 },
-  compound:    { backgroundColor: GOLD },
-  isolation:   { backgroundColor: '#444' },
-  exName:      { color: '#DDD', fontSize: 14, flex: 1 },
-  exMeta:      { color: '#555', fontSize: 12 },
-  startBtn:    {
+  workoutTitle: { color: '#FFF', fontSize: 20, fontWeight: '900', marginBottom: 2 },
+  workoutSub: { color: '#555', fontSize: 12, marginBottom: 16 },
+  exList: { gap: 10, marginBottom: 18 },
+  exRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  typeDot: { width: 8, height: 8, borderRadius: 4 },
+  compound: { backgroundColor: GOLD },
+  isolation: { backgroundColor: '#444' },
+  exName: { color: '#DDD', fontSize: 14, flex: 1 },
+  exMeta: { color: '#555', fontSize: 12 },
+  startBtn: {
     backgroundColor: GOLD, borderRadius: 12, paddingVertical: 15,
     alignItems: 'center',
   },
-  startBtnDone:{ backgroundColor: '#2A2400' },
-  startTxt:    { color: '#000', fontWeight: '900', fontSize: 15, letterSpacing: 1 },
+  startBtnDone: { backgroundColor: '#2A2400' },
+  startTxt: { color: '#000', fontWeight: '900', fontSize: 15, letterSpacing: 1 },
 
   // Nutrition card
-  nutriCard:   {
+  nutriCard: {
     backgroundColor: CARD, borderRadius: 18, padding: 18,
     marginBottom: 12, borderWidth: 1, borderColor: '#1C1C1C',
   },
-  nutriTitle:  { color: GOLD, fontSize: 14, fontWeight: '800', letterSpacing: 1, marginBottom: 14 },
-  macroRow:    { gap: 12 },
-  macroBlock:  { gap: 4 },
-  macroBig:    { color: '#FFF', fontSize: 22, fontWeight: '900' },
-  macroUnit:   { color: '#666', fontSize: 12 },
-  barBg:       { height: 5, backgroundColor: '#1C1C1C', borderRadius: 3, marginTop: 4 },
-  barFill:     { height: '100%', borderRadius: 3 },
+  nutriTitle: { color: GOLD, fontSize: 14, fontWeight: '800', letterSpacing: 1, marginBottom: 14 },
+  macroRow: { gap: 12 },
+  macroBlock: { gap: 4 },
+  macroBig: { color: '#FFF', fontSize: 22, fontWeight: '900' },
+  macroUnit: { color: '#666', fontSize: 12 },
+  barBg: { height: 5, backgroundColor: '#1C1C1C', borderRadius: 3, marginTop: 4 },
+  barFill: { height: '100%', borderRadius: 3 },
 
   // BW button
-  bwBtn:       {
+  bwBtn: {
     backgroundColor: '#161616', borderWidth: 1, borderColor: '#2C2C2C',
     borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginBottom: 8,
   },
-  bwBtnTxt:    { color: '#AAA', fontWeight: '700', fontSize: 14 },
+  bwBtnTxt: { color: '#AAA', fontWeight: '700', fontSize: 14 },
 
   // Modal
-  modalBg:     { flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center',
-                  alignItems: 'center',
-                  ...(Platform.OS === 'web' ? { position: 'fixed' as any, top: 0, left: 0, right: 0, bottom: 0 } : {}) },
-  modal:       { width: '85%', maxWidth: 360, backgroundColor: '#111', borderRadius: 18,
-                  padding: 24, borderWidth: 1, borderColor: '#252525' },
-  modalTitle:  { color: '#FFF', fontSize: 18, fontWeight: '800', marginBottom: 6 },
-  modalSub:    { color: '#666', fontSize: 13, marginBottom: 20 },
-  modalInput:  {
+  modalBg: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center',
+    alignItems: 'center',
+    ...(Platform.OS === 'web' ? { position: 'fixed' as any, top: 0, left: 0, right: 0, bottom: 0 } : {})
+  },
+  modal: {
+    width: '85%', maxWidth: 360, backgroundColor: '#111', borderRadius: 18,
+    padding: 24, borderWidth: 1, borderColor: '#252525'
+  },
+  modalTitle: { color: '#FFF', fontSize: 18, fontWeight: '800', marginBottom: 6 },
+  modalSub: { color: '#666', fontSize: 13, marginBottom: 20 },
+  modalInput: {
     backgroundColor: '#1A1A1A', color: '#FFF', borderRadius: 10,
     paddingHorizontal: 14, paddingVertical: 14, fontSize: 20, borderWidth: 1, borderColor: '#252525',
     marginBottom: 16, textAlign: 'center',
   },
-  modalBtn:    { backgroundColor: GOLD, borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
+  modalBtn: { backgroundColor: GOLD, borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
   modalBtnTxt: { color: '#000', fontWeight: '900', fontSize: 15 },
 
   // Motivational quote
-  quoteStrip:  { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: 1, borderColor: '#0D0D0D' },
-  quoteMark:   { color: GOLD, fontSize: 18, fontWeight: '900', lineHeight: 22, alignSelf: 'flex-start' },
-  quoteTxt:    { color: '#444', fontSize: 12, fontStyle: 'italic', textAlign: 'center', flex: 1, lineHeight: 18 },
+  quoteStrip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: 1, borderColor: '#0D0D0D' },
+  quoteMark: { color: GOLD, fontSize: 18, fontWeight: '900', lineHeight: 22, alignSelf: 'flex-start' },
+  quoteTxt: { color: '#444', fontSize: 12, fontStyle: 'italic', textAlign: 'center', flex: 1, lineHeight: 18 },
 });
