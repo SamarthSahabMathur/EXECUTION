@@ -138,8 +138,16 @@ const UserSchema = new mongoose.Schema(
     // Rewards
     trophies:   { type: [TrophySchema], default: [] },
     totalStars: { type: Number, default: 0 },
+
+    // Precomputed stats — updated ON SAVE, read on /progress/summary (O(1) vs O(n))
+    cachedStats: {
+      totalWorkouts:        { type: Number, default: 0 },
+      totalVolumeTons:      { type: Number, default: 0 }, // kg * reps / 1000
+      bestWeightByExercise: { type: Map, of: Number, default: {} },
+    },
   },
   { timestamps: true }
 );
+
 
 module.exports = mongoose.model('User', UserSchema);

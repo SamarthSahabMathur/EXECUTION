@@ -19,10 +19,14 @@ import {
   TouchableOpacity, Modal, Platform, KeyboardAvoidingView,
   ActivityIndicator, Animated, Alert,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Swipeable } from 'react-native-gesture-handler';
 import Haptic from 'react-native-haptic-feedback';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL } from '../api/config';
+
+// Key for crash-safe pending workout (written BEFORE API call, removed on success)
+const PENDING_KEY = 'execution_pending_workout_v1';
 
 const GOLD  = '#F5C518';
 const BG    = '#0A0A0A';
@@ -458,14 +462,55 @@ export default function WorkoutScreen({ route, navigation }: any) {
   // THE SINGLE CONTROL ROOM
   const [state, dispatch] = useReducer(workoutReducer, undefined, buildInitialState);
 
+  // ── Double-tap guard ─────────────────────────────────────────────────────────
+  // useRef is synchronous — no re-render gap. Prevents duplicate API calls even
+  // if the user taps FINISH while the coach modal is opening.
+  const isSavingRef = useRef(false);
+
   // Animated refs — outside reducer because Animated.Value is mutable/non-serializable
   const timerPulse = useRef(new Animated.Value(1)).current;
-  const doneAnims  = useRef<Record<string, Animated.Value>>({});
+  const doneAnims  = useRef<Record<string, Animated.Value>>();
+  if (!doneAnims.current) doneAnims.current = {};
 
   const getDoneAnim = (key: string) => {
-    if (!doneAnims.current[key]) doneAnims.current[key] = new Animated.Value(1);
-    return doneAnims.current[key];
+    if (!doneAnims.current![key]) doneAnims.current![key] = new Animated.Value(1);
+    return doneAnims.current![key];
   };
+
+  // ── Pending workout recovery — runs once on mount ─────────────────────────
+  useEffect(() => {
+    AsyncStorage.getItem(PENDING_KEY).then(raw => {
+      if (!raw) return;
+      Alert.alert(
+        'Unsaved Workout Found',
+        'It looks like your last session did not save properly. Retry sending it now?',
+        [
+          { text: 'Discard', style: 'destructive',
+            onPress: () => AsyncStorage.removeItem(PENDING_KEY) },
+          { text: 'Retry Send', onPress: async () => {
+              try {
+                const pending = JSON.parse(raw);
+                const res = await fetch(`${API_URL}/workout/log`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: raw,
+                });
+                const json = await res.json().catch(() => ({}));
+                if (res.ok && json.success !== false) {
+                  await AsyncStorage.removeItem(PENDING_KEY);
+                  Alert.alert('✅ Saved', 'Your previous session was recovered and saved!');
+                } else {
+                  Alert.alert('Still failed', json.error || 'Server error. Try again later.');
+                }
+              } catch {
+                Alert.alert('Network error', 'Could not reach server. Try again when connected.');
+              }
+          }},
+        ]
+      );
+    }).catch(() => {});
+  }, []);
+
 
   // ── Navigation guard — warn before leaving an in-progress workout ───────────
   useEffect(() => {
@@ -617,24 +662,40 @@ export default function WorkoutScreen({ route, navigation }: any) {
     }));
 
   const postWorkoutLog = async (grindThisSession: boolean, effortById: Record<string, string>) => {
+    // ── Double-tap guard (synchronous ref — no re-render race) ────────────────
+    if (isSavingRef.current) return;
+    isSavingRef.current = true;
     dispatch({ type: 'SET_SAVING', saving: true });
+
+    const body = JSON.stringify({
+      dayName: workout.dayName,
+      grindThisSession,
+      exercises: buildPayload(effortById),
+      notes: state.sessionNote.trim(),
+    });
+
+    // ── Step 1: Write pending BEFORE the network call ─────────────────────────
+    // If the app crashes mid-flight, the data survives and can be recovered
+    // on the next WorkoutScreen mount via the PENDING_KEY check in useEffect.
+    try { await AsyncStorage.setItem(PENDING_KEY, body); } catch { /* storage full — continue anyway */ }
+
     try {
       const res  = await fetch(`${API_URL}/workout/log`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          dayName: workout.dayName,
-          grindThisSession,
-          exercises: buildPayload(effortById),
-          notes: state.sessionNote.trim(),
-        }),
+        body,
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json.success === false) {
+        // Pending stays in AsyncStorage — user can recover on next open
         dispatch({ type: 'SET_SAVING', saving: false });
-        dispatch({ type: 'SET_NOTICE', notice: { title: 'Save failed', message: json.error || 'Could not save.' } });
+        dispatch({ type: 'SET_NOTICE', notice: { title: 'Save failed', message: json.error || 'Could not save. Your workout is stored locally — it will retry on next open.' } });
         return;
       }
+
+      // ── Step 2: Only remove pending on confirmed server success ──────────────
+      try { await AsyncStorage.removeItem(PENDING_KEY); } catch { /* ignore */ }
+
       const deloads  = (json.deloadFeedback || []).filter((x: any) => typeof x === 'string');
       const recovery = typeof json.recoveryHint === 'string' ? json.recoveryHint : null;
       dispatch({
@@ -647,10 +708,17 @@ export default function WorkoutScreen({ route, navigation }: any) {
         coachNotes:    { deloads, recovery: recovery ?? null },
       });
     } catch {
+      // Network down — pending stays in AsyncStorage
       dispatch({ type: 'SET_SAVING', saving: false });
-      dispatch({ type: 'SET_NOTICE', notice: { title: 'Save failed', message: 'Network error. Is backend running?' } });
+      dispatch({ type: 'SET_NOTICE', notice: {
+        title: 'No connection',
+        message: 'Your workout is saved locally. Open the app again when online — it will prompt to retry.',
+      }});
+    } finally {
+      isSavingRef.current = false;
     }
   };
+
 
   const goHome = useCallback(() => {
     dispatch({ type: 'CLOSE_MODAL' });

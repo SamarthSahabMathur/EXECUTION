@@ -20,6 +20,7 @@ export default function ProgressScreen({ navigation }: any) {
     weeklyCompletionRate: number; last7Days: LastDay[];
     strengthProgress: StrengthRow[];
     totalStars: number; trophyCount: number;
+    totalVolumeTons: number;
   } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -62,7 +63,7 @@ export default function ProgressScreen({ navigation }: any) {
           </View>
         ) : (
           <>
-            {/* Streak + Stars row */}
+            {/* Streak + Stars + Workouts row */}
             <View style={s.topRow}>
               <View style={[s.statCard, { flex: 1 }]}>
                 <Text style={s.statNum}>{summary.streak}</Text>
@@ -71,7 +72,7 @@ export default function ProgressScreen({ navigation }: any) {
               </View>
               <View style={[s.statCard, { flex: 1 }]}>
                 <Text style={s.statNum}>{summary.totalWorkouts}</Text>
-                <Text style={s.statLabel}>Workouts</Text>
+                <Text style={s.statLabel}>Sessions</Text>
                 <Text style={s.statSub}>{summary.weeklyCompletionRate}% this week</Text>
               </View>
               <View style={[s.statCard, { flex: 1 }]}>
@@ -80,6 +81,21 @@ export default function ProgressScreen({ navigation }: any) {
                 <Text style={s.statSub}>🏆 {summary.trophyCount ?? 0} trophies</Text>
               </View>
             </View>
+
+            {/* Volume card */}
+            {(summary.totalVolumeTons || 0) > 0 && (
+              <View style={[s.card, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+                <Text style={{ fontSize: 28 }}>🏗️</Text>
+                <View>
+                  <Text style={s.cardTitle}>Total Volume Lifted</Text>
+                  <Text style={{ color: GOLD, fontSize: 22, fontWeight: '900' }}>
+                    {summary.totalVolumeTons.toFixed(1)} tonnes
+                  </Text>
+                  <Text style={{ color: '#555', fontSize: 11, marginTop: 2 }}>cumulative kg × reps ÷ 1000</Text>
+                </View>
+              </View>
+            )}
+
 
             {/* 7-day dot strip */}
             <View style={s.card}>

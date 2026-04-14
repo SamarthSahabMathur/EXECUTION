@@ -204,7 +204,19 @@ export default function HomeScreen({ navigation }: any) {
           <ActivityIndicator size="large" color={GOLD} />
         </Animated.View>
         <Text style={s.loadingTxt}>Loading your mission...</Text>
-        {slowMsg && <Text style={{ color: '#FF6B35', marginTop: 10 }}>Server waking up...</Text>}
+        {slowMsg && (
+          <View style={{ alignItems: 'center', marginTop: 18 }}>
+            <Text style={{ color: '#FF6B35', fontSize: 13, textAlign: 'center', lineHeight: 20 }}>
+              ⏳ Server waking up — free tier takes ~30s on first load
+            </Text>
+            <TouchableOpacity
+              style={[s.retryBtn, { marginTop: 14 }]}
+              onPress={() => { setLoading(false); fetchToday(); }}
+            >
+              <Text style={{ color: '#000', fontWeight: '800' }}>↺ Retry now</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
     );
   }
@@ -212,9 +224,13 @@ export default function HomeScreen({ navigation }: any) {
   if (loadError) {
     return (
       <View style={s.center}>
-        <Text style={{ color: '#fff', marginBottom: 16 }}>Failed to connect to backend</Text>
-        <TouchableOpacity style={s.retryBtn} onPress={fetchToday}>
-          <Text style={{ color: '#000', fontWeight: '700' }}>Retry</Text>
+        <Text style={{ fontSize: 36, marginBottom: 12 }}>📡</Text>
+        <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 16, marginBottom: 6 }}>Can't reach server</Text>
+        <Text style={{ color: '#666', fontSize: 13, textAlign: 'center', marginBottom: 20, lineHeight: 20 }}>
+          Check your connection or wait for the{`\n`}server to wake up (~30 seconds)
+        </Text>
+        <TouchableOpacity style={s.retryBtn} onPress={() => { setLoadError(false); fetchToday(); }}>
+          <Text style={{ color: '#000', fontWeight: '800' }}>↺ Try Again</Text>
         </TouchableOpacity>
       </View>
     );

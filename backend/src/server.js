@@ -598,6 +598,33 @@ api.post('/workout/log', async (req, res) => {
       user.totalStars += 2;
     }
 
+    // ── Update precomputed stats (O(1) per save, avoids O(n) scan on read) ────
+    if (!user.cachedStats) user.cachedStats = { totalWorkouts: 0, totalVolumeTons: 0, bestWeightByExercise: {} };
+    user.cachedStats.totalWorkouts = (user.cachedStats.totalWorkouts || 0) + 1;
+    for (const ex of normalized) {
+      let sessionVol = 0;
+      let sessionMax = 0;
+      for (const s of ex.sets) {
+        if (!s.completed) continue;
+        sessionVol += (s.weight * s.reps);
+        if (s.weight > sessionMax) sessionMax = s.weight;
+      }
+      user.cachedStats.totalVolumeTons = parseFloat(
+        ((user.cachedStats.totalVolumeTons || 0) + sessionVol / 1000).toFixed(2)
+      );
+      const prevBest = user.cachedStats.bestWeightByExercise?.get
+        ? (user.cachedStats.bestWeightByExercise.get(ex.id) || 0)
+        : (user.cachedStats.bestWeightByExercise?.[ex.id] || 0);
+      if (sessionMax > prevBest) {
+        if (user.cachedStats.bestWeightByExercise?.set) {
+          user.cachedStats.bestWeightByExercise.set(ex.id, sessionMax);
+        } else {
+          user.cachedStats.bestWeightByExercise[ex.id] = sessionMax;
+        }
+      }
+    }
+    user.markModified('cachedStats');
+
     user.workoutLogs.push({
       date: new Date(), dayName, exercises: normalized,
       improvementLines, deloadFeedback, recoveryHint: recoveryHint || '',
@@ -929,20 +956,24 @@ api.get('/progress/summary', async (req, res) => {
     // Weekly completion
     const weeklyCompletionRate = calcWeeklyCompletionRate(logs, user.daysPerWeek);
 
-    // Unique workout day count
-    const totalWorkouts = uniqueWorkoutDays(logs).size;
+    // Prefer precomputed (O(1)). Fallback: count from logs for existing users.
+    const totalWorkouts = user.cachedStats?.totalWorkouts
+      || uniqueWorkoutDays(logs).size;
+    const totalVolumeTons = user.cachedStats?.totalVolumeTons || 0;
 
     res.json({
       success:             true,
       streak:              user.streak || 0,
       bestStreak:          user.bestStreak || 0,
       totalWorkouts,
+      totalVolumeTons,
       weeklyCompletionRate,
       last7Days,
       strengthProgress,
       totalStars:          user.totalStars || 0,
       trophyCount:         (user.trophies || []).length,
     });
+
   } catch (e) {
     console.error(e);
     res.status(500).json({ success: false, error: 'Server error' });
