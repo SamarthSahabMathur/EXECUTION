@@ -631,26 +631,6 @@ async function getSingletonUserLean() {
 }
 
 
-// ──────────────────────────────────────────────────────────────────────────────
-// EXPRESS APP
-// ──────────────────────────────────────────────────────────────────────────────
-
-const app = express();
-// 🔥 Robust CORS for Web Testing
-app.use(cors({
-  origin: function(origin, callback) {
-    if (!origin || origin.includes('localhost') || origin.includes('127.0.0.1')) {
-      callback(null, true);
-    } else {
-      callback(null, true); 
-    }
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
-}));
-app.use(express.json());
-
 // ── 6. PRODUCTION HEARTBEAT ───────────────────────────────────────────────
 app.get('/health', (req, res) => {
   const dbStatus = mongoose.connection.readyState === 1 ? 'up' : 'down';
