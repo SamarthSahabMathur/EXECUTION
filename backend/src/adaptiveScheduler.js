@@ -146,9 +146,12 @@ function buildAdaptiveWeek(user, fatigueState) {
   currentState.userGoal = user.goal;
   currentState.targetDaysPerWeek = maxDays;
 
-  // Default muscles
+  // Default muscles & Pattern Memory Initialization
+  if (!currentState.usageHistory) currentState.usageHistory = {};
   Object.keys(DAY_MUSCLES).forEach(dt => DAY_MUSCLES[dt].forEach(m => {
-    if (!currentState.muscles[m]) currentState.muscles[m] = { fitness:0.3, fatigue:0, lastTrained:2 };
+    const mKey = normalizeMuscle(m);
+    if (!currentState.muscles[mKey]) currentState.muscles[mKey] = { fitness:0.3, fatigue:0.0, lastTrained:2 };
+    if (!currentState.usageHistory[mKey]) currentState.usageHistory[mKey] = [];
   }));
 
   const allowedTypes = maxDays >= 5 ? ['push', 'pull', 'legs', 'upper', 'lower'] : ['full', 'upper', 'lower'];
