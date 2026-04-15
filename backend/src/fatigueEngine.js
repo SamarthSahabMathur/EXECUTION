@@ -296,8 +296,8 @@ function applyWorkout(state, exercises, rpeMap = {}) {
       }
     }
 
-    const sysImpact = impact.isCompound ? 0.3 : 0.05;
-    s.systemicFatigue += (Math.pow(actualSets, 1.1) * intensity * sysImpact);
+    const sysImpact = impact.isCompound ? 0.05 : 0.01;
+    s.systemicFatigue += (Math.pow(actualSets, 0.9) * intensity * sysImpact);
   });
 
   // ONE-TIME SESSION LEVEL UPDATES
