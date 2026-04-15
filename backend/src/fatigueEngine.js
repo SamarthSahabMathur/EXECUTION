@@ -6,6 +6,7 @@
  */
 
 const { MUSCLES, DAY_MUSCLES, normalizeMuscle } = require('./constants/muscles');
+const { INTERFERENCE_MATRIX } = require('./constants/interference');
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -25,19 +26,27 @@ function simulateWorkout(state, dayType, intensity = 1.0) {
     const mState = s.muscles[m];
     if (!mState) return;
 
-    // Standardized base stimulus and fatigue
     const baseStimulus = 0.08 * intensity;
     const baseFatigue = 0.12 * intensity;
 
     const alpha = 0.1 * Math.exp(-mState.fitness);
     const beta = 0.08 * (s.fatigueMultiplier || 1.0);
 
-    // Apply Banister dual-state update
-    // confidence decoupling: stimulus unaffected by model trust
+    // Apply primary load
     mState.fitness += baseStimulus * alpha;
     mState.fatigue += baseFatigue * beta;
-
     mState.lastTrained = 0;
+
+    // VECTOR PROPAGATION: Fatigue interference
+    const interference = INTERFERENCE_MATRIX[m] || {};
+    for (const secondM in interference) {
+      const targetM = s.muscles[secondM];
+      if (targetM) {
+        const factor = interference[secondM];
+        // Propagate fatigue only (interference doesn't grow fitness)
+        targetM.fatigue += (baseFatigue * beta * factor);
+      }
+    }
   });
 
   // Unified Systemic Fatigue Cost
@@ -66,8 +75,8 @@ function initState() {
       fitness: 0.2, 
       fatigue: 0.0,
       weeklyStimulus: 0,
-      lastTrained: 0,
-      lastForced: 99, // Days since last anti-starvation boost
+      lastTrained: 14, // Fixed: Start fresh (not 0) to avoid recency penalty
+      lastForced: 99, 
       recoveryScale: 1.0
     };
   });
@@ -140,10 +149,16 @@ function getSafeState(user) {
   if (state.deloadStartedDay === undefined) state.deloadStartedDay = 0;
   if (!Array.isArray(state.rollingErrors)) state.rollingErrors = [];
 
-  // Coach Metadata Migration
-  if (state.plateauStreak === undefined) state.plateauStreak = 0;
-  if (state.lastCoachAnalysisDay === undefined) state.lastCoachAnalysisDay = 0;
-  if (state.coachHistory === undefined) state.coachHistory = [];
+  // Pattern Memory & Overlap Chain Tracker
+  if (!state.usageHistory) state.usageHistory = {};
+  MUSCLES.forEach(m => {
+    if (!state.usageHistory[m]) state.usageHistory[m] = [];
+    // Ensure lastTrained is healthy
+    if (!state.muscles[m] || state.muscles[m].lastTrained === 0 && state.sessionCount === 0) {
+       state.muscles[m].lastTrained = 14; 
+    }
+  });
+
   if (state.lastRecommendationType === undefined) state.lastRecommendationType = null;
 
   return state;
@@ -288,6 +303,15 @@ function applyWorkout(state, exercises, rpeMap = {}) {
         muscleState.fitness += (stimulusFactor * finalWeight) * alpha * compMult;
         muscleState.fatigue += (fatigueFactor * finalWeight) * beta * compMult;
         
+        // VECTOR PROPAGATION
+        const interference = INTERFERENCE_MATRIX[m] || {};
+        for (const secondM in interference) {
+          const targetM = s.muscles[secondM];
+          if (targetM) {
+            targetM.fatigue += (fatigueFactor * finalWeight * beta * compMult * interference[secondM]);
+          }
+        }
+
         if (m === primaryTarget) {
           muscleState.weeklyStimulus += stimulusFactor;
           muscleState.lastTrained = 0;

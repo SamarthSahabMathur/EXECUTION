@@ -6,6 +6,7 @@
  */
 
 const { DAY_MUSCLES, normalizeMuscle } = require('./constants/muscles');
+const { INTERFERENCE_MATRIX } = require('./constants/interference');
 const { simulateWorkout } = require('./fatigueEngine');
 const { STRATEGIES } = require('./constants/strategies');
 
@@ -15,25 +16,18 @@ function clamp(v, min, max) {
 
 function scoreDayType(dayType, state) {
   if (dayType === 'Rest') {
-      return (state.systemicFatigue || 0) * 8; // Lower sensitivity
+      return (state.systemicFatigue || 0) * 8; 
   }
 
   const dtKey = String(dayType).toLowerCase();
   const muscles = DAY_MUSCLES[dtKey] || [];
   if (muscles.length === 0) return 0;
 
-  const userGoal = String(state.userGoal || 'hypertrophy').toLowerCase();
-  const strategy = STRATEGIES[userGoal] || STRATEGIES.hypertrophy;
   const targetDays = Number(state.targetDaysPerWeek) || 3;
   
-  // BIAS NORMALIZATION
-  let intensityBias = clamp(strategy.intensityBias || 1.0, 0.85, 1.25);
-  let volumeBias = clamp(strategy.volumeBias || 1.0, 0.85, 1.25);
-
   let score = 0;
   let maxFatigue = 0;
   
-  // Push Phase Modifiers
   const isPushing = !!(state.pushPhase && state.pushPhase.active);
   const fatigueScaling = isPushing ? 0.85 : 1.0;
 
@@ -56,26 +50,85 @@ function scoreDayType(dayType, state) {
       // 3. ELITE ADAPTIVE PENALTY: Relaxed for high frequency
       let adaptivePenalty = 0;
       if (mState.lastTrained <= 1) {
-        // Reduced from 40 to 12 if targetDays >= 5
         const pFactor = targetDays >= 5 ? 12 : 40;
         adaptivePenalty = (mState.fatigue * 100 + pFactor) * Math.exp(-mState.lastTrained / 2);
       }
       
-      // 4. ANTI-STARVATION: Accelerated for high frequency
+      // 4. ANTI-STARVATION (Balanced for stability)
       let starvationBonus = 0;
-      const starvationStart = targetDays >= 5 ? 2 : 4; 
+      const starvationStart = targetDays >= 5 ? 1.5 : 3.5; 
       if (mState.lastTrained > starvationStart) {
-        starvationBonus = Math.min(50, (mState.lastTrained - starvationStart) * 15); 
+        starvationBonus = Math.min(75, (mState.lastTrained - starvationStart) * 25); 
       }
       
       const readinessBonus = primingBonus - (memoryPenalty * fatigueScaling) - adaptivePenalty + starvationBonus;
-      score += (readiness * 3) + readinessBonus;
+      
+      // 5. SECONDARY INTERFERENCE (VECTOR CHECK)
+      let interferenceCost = 0;
+      const interferenceMap = INTERFERENCE_MATRIX[m] || {};
+      for (const secondM in interferenceMap) {
+         const smState = state.muscles[secondM];
+         if (smState && smState.fatigue > 0.45) {
+             interferenceCost += (smState.fatigue * 12 * interferenceMap[secondM]);
+         }
+      }
+
+      score += (readiness * 4) + readinessBonus - (interferenceCost * 0.9);
   });
 
-  score = score / muscles.length;
-  if (maxFatigue > 1.2) score -= 50; 
+  score = (score / muscles.length); 
+  if (maxFatigue > 1.2) score -= 80; 
 
   return score;
+}
+
+/**
+ * ExpectedTomorrow Score (Pessimism-Aware Heuristic)
+ * 0.6 * avg(top 2) + 0.4 * avg(all)
+ */
+function getExpectedTomorrowScore(state, allowedTypes) {
+    const scores = allowedTypes.map(t => scoreDayType(t, state)).sort((a,b) => b - a);
+    if (scores.length === 0) return 0;
+    
+    const topAvg = (scores[0] + (scores[1] || scores[0])) / 2;
+    const allAvg = scores.reduce((a, b) => a + b, 0) / scores.length;
+    
+    return (0.6 * topAvg) + (0.4 * allAvg);
+}
+
+/**
+ * λ Auto-tuning (Stability Guard)
+ */
+function calculateLambda(state, baseLevel = 'beginner') {
+    const base = baseLevel === 'advanced' ? 0.7 : 0.4;
+    
+    // Use rolling error variance as instability proxy
+    let instability = 0;
+    if (state.rollingErrors && state.rollingErrors.length >= 2) {
+       const mean = state.rollingErrors.reduce((a,b) => a+b, 0) / state.rollingErrors.length;
+       const variance = state.rollingErrors.reduce((a,b) => a + Math.pow(b - mean, 2), 0) / state.rollingErrors.length;
+       instability = Math.sqrt(variance) / 5; // Scale to ~0.1-0.3
+    }
+
+    return base * clamp(1 + instability, 0.8, 1.25);
+}
+
+/**
+ * Orthogonal Chain Memory (Pattern Defense)
+ * Prevents multi-day overlap chains independently of raw fatigue.
+ */
+function getChainPenalty(dayType, usageHistory) {
+    if (dayType === 'Rest') return 0;
+    const interferenceMap = INTERFERENCE_MATRIX[dayType.toLowerCase()] || {};
+    let penalty = 0;
+
+    // Check last 3 days of usage
+    for (const m in interferenceMap) {
+        const history = usageHistory[m] || [];
+        const occurrences = history.filter(h => h < 3).length; // Used in last 3 days
+        if (occurrences >= 2) penalty += (interferenceMap[m] * 25);
+    }
+    return penalty;
 }
 
 function buildAdaptiveWeek(user, fatigueState) {
@@ -114,58 +167,93 @@ function buildAdaptiveWeek(user, fatigueState) {
       if (maxDays >= 5) {
           // By end of Day 2, we should have 2 sessions. By Day 4, 4 sessions.
           if (i === 2 && daysScheduled < 2) forceWork = true;
-          if (i === 4 && daysScheduled < 3) forceWork = true;
+          if (i === 4 && daysScheduled < 4) forceWork = true; // Tightened: 4 by Friday
+          if (i === 5 && daysScheduled < 5) forceWork = true; // Hard anchor: 5 by Saturday
       }
 
-      if (consecutiveWork >= 3 && !forceWork) mustRest = true;
+      const workLimit = maxDays >= 5 ? 5 : 3; 
+      if (consecutiveWork >= workLimit && !forceWork) mustRest = true;
       if (currentState.systemicFatigue > 1.4 && !forceWork) mustRest = true;
 
+      const λ = calculateLambda(currentState, user.experienceLevel || 'beginner');
       let bestDay = 'Rest';
       let bestScore = -Infinity;
 
       if (!mustRest) {
           allowedTypes.forEach(type => {
-              let score = scoreDayType(type, currentState);
+              // 1. Scoring Today
+              const scoreToday = scoreDayType(type, currentState);
+              const chainPenalty = getChainPenalty(type, currentState.usageHistory || {});
               
-              const baseScore = score;
-              // Proactive High Frequency Bias
-              if (maxDays >= 5) score += 20.0;
-              if (consecutiveRest > 0) score += 15.0; // Anti-clumping
+              // 2. Predictive Lookahead (MPC Lite)
+              const stateAfterToday = simulateWorkout(currentState, type, 1.0);
+              const scoreTomorrow = getExpectedTomorrowScore(stateAfterToday, allowedTypes);
 
-              if (score > bestScore) {
-                  bestScore = score;
+              let combinedScore = (scoreToday - chainPenalty) + (λ * scoreTomorrow);
+              
+              // 3. Anchors & Biases
+              if (maxDays >= 5) combinedScore += 30.0; // Higher frequency commitment
+              if (consecutiveRest > 0) combinedScore += 25.0; // Strong Anti-clumping
+
+              if (combinedScore > bestScore) {
+                  bestScore = combinedScore;
                   bestDay = type;
               }
           });
       }
 
-      const restScore = (currentState.systemicFatigue || 0) * 8;
+      const restScore = (currentState.systemicFatigue || 0) * 12; // Higher rest priority to balance starvation
       if (bestDay !== 'Rest' && bestScore < restScore && !forceWork && workoutsNeeded < daysLeft) {
           bestDay = 'Rest';
       }
       
-      if (forceWork && bestDay === 'Rest') {
-         bestDay = allowedTypes[0] || 'push';
+      // HARD FREQUENCY ANCHOR: If we are falling behind target, ignore 'BestScore' and force the top candidate
+      if (forceWork && (bestDay === 'Rest')) {
+          const validSubstitutes = allowedTypes.map(t => ({ type: t, score: scoreDayType(t, currentState) }))
+              .sort((a,b) => b.score - a.score);
+          bestDay = validSubstitutes[0]?.type || allowedTypes[0];
       }
 
       if (bestDay === 'Rest') {
           consecutiveWork = 0;
           consecutiveRest++;
-          week.push({ dayType: 'Rest', isRest: true, reason: 'Active Recovery' });
+          week.push({ dayType: 'Rest', isRest: true, reason: 'Systemic Recovery' });
       } else {
           consecutiveWork++;
           consecutiveRest = 0;
           daysScheduled++;
-          week.push({ dayType: bestDay, isRest: false, reason: 'Adaptive Placement' });
+          
+          // Human-Readable Adaptive Reasoning
+          let reasoning = 'Adaptive Placement';
+          if (currentState.systemicFatigue > 0.8) reasoning = 'Frequency Optimization';
+          const interference = INTERFERENCE_MATRIX[bestDay] || {};
+          Object.keys(interference).forEach(sm => {
+             if (currentState.muscles[sm]?.fatigue > 0.45) reasoning = 'Overlap Preservation';
+          });
+
+          week.push({ dayType: bestDay, isRest: false, reason: reasoning });
           currentState = simulateWorkout(currentState, bestDay, 1.0);
+          
+          // Register Usage in pattern memory
+          const targetMuscles = DAY_MUSCLES[bestDay.toLowerCase()] || [];
+          targetMuscles.forEach(m => {
+             if (!currentState.usageHistory[m]) currentState.usageHistory[m] = [];
+             currentState.usageHistory[m].unshift(0); // Used today
+          });
       }
       
-      // Daily Recovery
+      // Daily Recovery & History Decay
       Object.keys(currentState.muscles).forEach(m => {
           const mKey = normalizeMuscle(m);
           const tau = (['chest', 'shoulders', 'back', 'legs'].includes(mKey)) ? 0.85 : 0.75;
           currentState.muscles[mKey].fatigue *= tau;
           currentState.muscles[mKey].lastTrained += 1;
+          
+          if (currentState.usageHistory[mKey]) {
+             currentState.usageHistory[mKey] = currentState.usageHistory[mKey]
+               .map(h => h + 1)
+               .filter(h => h < 7); // Only track 7-day window
+          }
       });
       currentState.systemicFatigue *= 0.75;
   }
