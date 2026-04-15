@@ -157,6 +157,7 @@ export default function HomeScreen({ navigation }: any) {
           last7Days: json.last7Days || [],
           totalStars: json.totalStars || 0,
           trophyCount: json.trophyCount || 0,
+          weekPlan: json.weekPlan || [],   // ← WeekScreen reads this — zero extra API call
         })).catch(() => { });
       } else {
         navigation.replace('Setup');

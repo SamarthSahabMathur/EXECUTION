@@ -18,6 +18,7 @@ import SetupScreen    from './src/screens/SetupScreen';
 import HomeScreen     from './src/screens/HomeScreen';
 import WorkoutScreen  from './src/screens/WorkoutScreen';
 import ProgressScreen from './src/screens/ProgressScreen';
+import WeekScreen     from './src/screens/WeekScreen';
 import ProfileScreen  from './src/screens/ProfileScreen';
 
 const Stack = createNativeStackNavigator();
@@ -27,11 +28,12 @@ const BG   = '#0A0A0A';
 
 // ── Tab definitions ───────────────────────────────────────────────────────────
 
-type TabKey = 'Dashboard' | 'Progress' | 'Profile';
+type TabKey = 'Dashboard' | 'Progress' | 'Week' | 'Profile';
 
 const TABS: { key: TabKey; icon: string; label: string }[] = [
   { key: 'Dashboard', icon: '🏠', label: 'Home'     },
   { key: 'Progress',  icon: '📊', label: 'Progress' },
+  { key: 'Week',      icon: '📅', label: 'Week'     },
   { key: 'Profile',   icon: '👤', label: 'Profile'  },
 ];
 
@@ -83,6 +85,7 @@ const bar = StyleSheet.create({
 const TAB_SCREENS: Record<TabKey, React.ComponentType<any>> = {
   Dashboard: HomeScreen,
   Progress:  ProgressScreen,
+  Week:      WeekScreen,
   Profile:   ProfileScreen,
 };
 

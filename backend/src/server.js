@@ -384,6 +384,41 @@ function analyzeWeightTrend(user) {
   return { status, calAdjustment, message, weeklyDelta: delta };
 }
 
+// ── Week Plan Builder ──────────────────────────────────────────────────────────
+// Returns the full routine array with lightweight exercise previews.
+// Piggybacked onto /workout/today response — zero extra API call.
+
+function buildWeekPlan(user) {
+  const routine  = user.routine || [];
+  const todayIdx = user.currentDayIndex % Math.max(routine.length, 1);
+
+  return routine.map((day, i) => {
+    const dayName = day.dayName || `Day ${i + 1}`;
+    const isRest  = !day.exercises || day.exercises.length === 0 ||
+                    dayName.toLowerCase().includes('rest');
+
+    const exercises = isRest ? [] : (day.exercises || []).map(ex => ({
+      name:        String(ex.name        || '').slice(0, 60),
+      isCompound:  !!ex.isCompound,
+      targetSets:  Number(ex.targetSets) || 3,
+      repRange:    Array.isArray(ex.repRange) ? ex.repRange.slice(0, 2) : [8, 12],
+      muscleGroup: String(ex.muscleGroup || ''),
+    }));
+
+    const muscleGroups = [...new Set(exercises.map(e => e.muscleGroup).filter(Boolean))];
+
+    return {
+      dayIndex:      i,
+      dayName,
+      muscleGroups,
+      exerciseCount: exercises.length,
+      exercises,
+      isToday:       i === todayIdx,
+      isRest,
+    };
+  });
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // SINGLETON USER
 // ──────────────────────────────────────────────────────────────────────────────
@@ -500,6 +535,8 @@ api.get('/workout/today', async (req, res) => {
         : null,
       totalStars:  user.totalStars || 0,
       trophyCount: (user.trophies || []).length,
+      // Full week plan — piggybacked here so WeekScreen needs zero extra API calls
+      weekPlan:    buildWeekPlan(user),
     });
   } catch (e) {
     console.error(e);
