@@ -408,20 +408,20 @@ export default function HomeScreen({ navigation }: any) {
           )}
 
           {/* ── BODY READINESS ── */}
-          <View style={styles.readinessCard}>
-            <View style={styles.readinessRow}>
+          <View style={s.readinessCard}>
+            <View style={s.readinessRow}>
               <View>
-                <Text style={styles.readinessLabel}>BODY READINESS</Text>
-                <Text style={styles.readinessValue}>
+                <Text style={s.readinessLabel}>BODY READINESS</Text>
+                <Text style={s.readinessValue}>
                   {Math.round(readiness * 100)}%
                 </Text>
               </View>
-              <View style={[styles.statusDot, { backgroundColor: readiness > 0.7 ? '#4CAF50' : readiness > 0.4 ? GOLD : '#F44336' }]} />
+              <View style={[s.statusDot, { backgroundColor: readiness > 0.85 ? '#4CAF50' : readiness > 0.65 ? GOLD : readiness > 0.45 ? '#FF9800' : '#F44336' }]} />
             </View>
-            <View style={styles.rBarBg}>
-              <View style={[styles.rBarFill, { width: `${readiness * 100}%`, backgroundColor: readiness > 0.85 ? '#4CAF50' : readiness > 0.65 ? GOLD : readiness > 0.45 ? '#FF9800' : '#F44336' }]} />
+            <View style={s.rBarBg}>
+              <View style={[s.rBarFill, { width: `${readiness * 100}%`, backgroundColor: readiness > 0.85 ? '#4CAF50' : readiness > 0.65 ? GOLD : readiness > 0.45 ? '#FF9800' : '#F44336' }]} />
             </View>
-            <Text style={styles.rDesc}>
+            <Text style={s.rDesc}>
               {readiness > 0.85 ? 'Peak · Primed for high intensity' 
                : readiness > 0.65 ? 'Ready · Standard training intensity' 
                : readiness > 0.45 ? 'Moderate · Controlled session suggest' 
