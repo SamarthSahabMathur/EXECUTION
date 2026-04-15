@@ -49,6 +49,7 @@ type DayPlan = {
   exercises: ExPreview[];
   isToday: boolean;
   isRest: boolean;
+  reason: string;  // one-line coach explanation from the engine
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -182,7 +183,7 @@ export default function WeekScreen({ navigation }: any) {
               {item.isToday && <View style={s.todayBadge}><Text style={s.todayBadgeTxt}>TODAY</Text></View>}
             </View>
             <Text style={s.restDayName}>{item.dayName}</Text>
-            <Text style={s.restSub}>Recovery · let your body grow 💪</Text>
+            {!!item.reason && <Text style={s.reasonTxt}>{item.reason}</Text>}
           </View>
         </View>
       );
@@ -216,6 +217,11 @@ export default function WeekScreen({ navigation }: any) {
                 )}
               </View>
               <Text style={s.dayName}>{item.dayName}</Text>
+
+              {/* Coach reason — always visible, very subtle */}
+              {!!item.reason && (
+                <Text style={s.reasonTxt} numberOfLines={2}>{item.reason}</Text>
+              )}
 
               {/* Collapsed micro-preview */}
               {!isExpanded && (
@@ -389,6 +395,7 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: '#1A1A1A',
   },
   planningTxt: { color: '#2A2A2A', fontSize: 11, textAlign: 'center' },
+  reasonTxt:   { color: '#282828', fontSize: 10, fontStyle: 'italic', marginTop: 3, lineHeight: 14 },
 
   // Empty state
   emptyTitle: { color: '#FFF', fontWeight: '700', fontSize: 16, marginBottom: 8 },

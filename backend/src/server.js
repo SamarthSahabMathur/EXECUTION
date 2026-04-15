@@ -394,7 +394,8 @@ function buildWeekPlan(user) {
 
   return routine.map((day, i) => {
     const dayName = day.dayName || `Day ${i + 1}`;
-    const isRest  = !day.exercises || day.exercises.length === 0 ||
+    // Prefer engine's isRest flag; fallback to inference for old routines
+    const isRest  = !!day.isRest || !day.exercises || day.exercises.length === 0 ||
                     dayName.toLowerCase().includes('rest');
 
     const exercises = isRest ? [] : (day.exercises || []).map(ex => ({
@@ -415,6 +416,7 @@ function buildWeekPlan(user) {
       exercises,
       isToday:       i === todayIdx,
       isRest,
+      reason:        day.reason || '',  // one-line coach explanation for this day
     };
   });
 }
@@ -448,9 +450,11 @@ const api = express.Router();
 
 api.post('/user/setup', async (req, res) => {
   try {
-    const body    = req.body || {};
-    const routine = generateRoutine(body);
-    const weekKey = isoWeekKeyUTC(new Date());
+    const body         = req.body || {};
+    // Engine now returns { days, splitType, finalDays, adjustments, generatedAt }
+    const engineResult = generateRoutine(body);
+    const routine      = engineResult.days; // flat DaySchema[] compatible with Mongoose
+    const weekKey      = isoWeekKeyUTC(new Date());
     const targetCalories = calculateTargetCalories(body);
 
     let user = await getSingletonUser();
@@ -485,7 +489,12 @@ api.post('/user/setup', async (req, res) => {
     }
 
     await user.save();
-    res.json({ success: true });
+    res.json({
+      success:     true,
+      splitType:   engineResult.splitType,
+      finalDays:   engineResult.finalDays,
+      adjustments: engineResult.adjustments || [],
+    });
   } catch (e) {
     console.error(e);
     res.status(500).json({ success: false, error: 'Setup failed' });
@@ -511,17 +520,29 @@ api.get('/workout/today', async (req, res) => {
     user.completedToday = user.lastWorkoutDate === t;
     await user.save();
 
-    const idx             = user.currentDayIndex % user.routine.length;
-    const dayPlan         = user.routine[idx];
-    const plateauWarnings = computePlateauWarnings(user.workoutLogs, dayPlan.exercises || []);
-    const exercises       = mergePrevious(dayPlan.exercises || [], user.workoutLogs || [], plateauWarnings);
+    const total   = user.routine.length;
+    const idx     = user.currentDayIndex % total;
+    const dayPlan = user.routine[idx];
+
+    // Build exercises — rest days have none
+    let exercises = [];
+    if (!dayPlan.isRest && (dayPlan.exercises || []).length > 0) {
+      const plateauWarnings = computePlateauWarnings(user.workoutLogs, dayPlan.exercises);
+      exercises = mergePrevious(dayPlan.exercises, user.workoutLogs || [], plateauWarnings);
+    }
+
     const weeklyRate = calcWeeklyCompletionRate(user.workoutLogs, user.daysPerWeek);
     const last7Days  = buildLast7Days(user.workoutLogs);
     const lastLog    = (user.workoutLogs || []).slice(-1)[0] || null;
 
     res.json({
       success:              true,
-      data:                 { dayName: dayPlan.dayName, exercises },
+      data: {
+        dayName:   dayPlan.dayName,
+        exercises,
+        isRest:    !!dayPlan.isRest,
+        reason:    dayPlan.reason || '',
+      },
       nutrition:            buildNutritionPayload(user),
       streak:               user.streak || 0,
       bestStreak:           user.bestStreak || 0,
@@ -535,7 +556,6 @@ api.get('/workout/today', async (req, res) => {
         : null,
       totalStars:  user.totalStars || 0,
       trophyCount: (user.trophies || []).length,
-      // Full week plan — piggybacked here so WeekScreen needs zero extra API calls
       weekPlan:    buildWeekPlan(user),
     });
   } catch (e) {
