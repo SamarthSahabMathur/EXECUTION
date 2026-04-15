@@ -176,14 +176,11 @@ export default function ProfileScreen({ navigation }: any) {
   const bwMin      = bwSlice.length ? Math.min(...bwSlice.map(e => e.weight)) : 0;
   const bwMax      = bwSlice.length ? Math.max(...bwSlice.map(e => e.weight)) : 0;
 
-  const Chip = ({ val, options, onChange }: { val: string; options: string[]; onChange: (v: string) => void }) => (
-    <View style={s.chipRow}>
-      {options.map(opt => (
-        <TouchableOpacity key={opt} style={[s.chip, val === opt && s.chipOn]} onPress={() => onChange(opt)} activeOpacity={0.75}>
-          <Text style={[s.chipTxt, val === opt && s.chipTxtOn]}>{opt}</Text>
-        </TouchableOpacity>
-      ))}
-    </View>
+  const Chip = ({ label, active, onPress, sub }: { label: string; active: boolean; onPress: () => void; sub?: string }) => (
+    <TouchableOpacity key={label} style={[s.chip, active && s.chipOn, { flex: 1, minWidth: '45%' }]} onPress={onPress} activeOpacity={0.75}>
+      <Text style={[s.chipTxt, active && s.chipTxtOn]}>{label}</Text>
+      {sub && <Text style={[s.chipSub, active && s.chipSubOn]}>{sub}</Text>}
+    </TouchableOpacity>
   );
 
   return (
@@ -365,13 +362,21 @@ export default function ProfileScreen({ navigation }: any) {
               </View>
 
               <EditLabel>Goal</EditLabel>
-              <Chip val={editForm.goal} options={GOALS} onChange={v => setEditForm((f: any) => ({ ...f, goal: v }))} />
+              <View style={s.chipRow}>
+                <Chip label="Fat Loss" sub="Weight management" active={editForm.goal === 'Fat Loss'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Fat Loss' }))} />
+                <Chip label="Maintenance" sub="Preserve muscle" active={editForm.goal === 'Maintenance'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Maintenance' }))} />
+                <Chip label="Muscle Gain" sub="Growth focus" active={editForm.goal === 'Muscle Gain'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Muscle Gain' }))} />
+              </View>
 
               <EditLabel>Experience</EditLabel>
-              <Chip val={editForm.experienceLevel} options={LEVELS} onChange={v => setEditForm((f: any) => ({ ...f, experienceLevel: v }))} />
+              <View style={s.chipRow}>
+                {LEVELS.map(l => <Chip key={l} label={l} active={editForm.experienceLevel === l} onPress={() => setEditForm((f: any) => ({ ...f, experienceLevel: l }))} />)}
+              </View>
 
               <EditLabel>Days / Week</EditLabel>
-              <Chip val={editForm.daysPerWeek} options={DAYS} onChange={v => setEditForm((f: any) => ({ ...f, daysPerWeek: v }))} />
+              <View style={s.chipRow}>
+                {DAYS.map(d => <Chip key={d} label={d} active={editForm.daysPerWeek === d} onPress={() => setEditForm((f: any) => ({ ...f, daysPerWeek: d }))} />)}
+              </View>
 
               <EditLabel>Activity Level</EditLabel>
               <Chip val={editForm.activityLevel} options={ACTIVITY} onChange={v => setEditForm((f: any) => ({ ...f, activityLevel: v }))} />
@@ -485,6 +490,8 @@ const s = StyleSheet.create({
   chipOn:   { backgroundColor: GOLD, borderColor: GOLD },
   chipTxt:  { color: '#888', fontWeight: '700', fontSize: 12 },
   chipTxtOn:{ color: '#000' },
+  chipSub:  { color: '#444', fontSize: 9, marginTop: 1 },
+  chipSubOn:{ color: '#000', opacity: 0.7 },
   saveBtn:  { backgroundColor: GOLD, paddingVertical: 15, borderRadius: 12, alignItems: 'center', marginTop: 24 },
   saveBtnTxt:{ color: '#000', fontWeight: '900', fontSize: 15, letterSpacing: 1 },
 });

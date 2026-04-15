@@ -38,9 +38,10 @@ export default function SetupScreen({ navigation }: any) {
   const [injuryFlags,  setInjuries]    = useState<string[]>([]);
   const [loading,      setLoading]     = useState(false);
 
-  const Chip = ({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) => (
+  const Chip = ({ label, active, onPress, sub }: { label: string; active: boolean; onPress: () => void; sub?: string }) => (
     <TouchableOpacity style={[s.chip, active && s.chipOn]} onPress={onPress} activeOpacity={0.75}>
       <Text style={[s.chipTxt, active && s.chipTxtOn]}>{label}</Text>
+      {sub && <Text style={[s.chipSub, active && s.chipSubOn]}>{sub}</Text>}
     </TouchableOpacity>
   );
 
@@ -139,8 +140,10 @@ export default function SetupScreen({ navigation }: any) {
           <Text style={s.sectionTitle}>Training Settings</Text>
 
           <Text style={s.label}>Goal</Text>
-          <View style={s.chipRow}>
-            {GOALS.map((g) => <Chip key={g} label={g} active={goal === g} onPress={() => setGoal(g)} />)}
+          <View style={s.chipCol}>
+            <Chip label="Fat Loss" sub="Weight management & toning" active={goal === 'Fat Loss'} onPress={() => setGoal('Fat Loss')} />
+            <Chip label="Maintenance" sub="Preserve muscle & energy" active={goal === 'Maintenance'} onPress={() => setGoal('Maintenance')} />
+            <Chip label="Muscle Gain" sub="Muscle growth focus" active={goal === 'Muscle Gain'} onPress={() => setGoal('Muscle Gain')} />
           </View>
 
           <Text style={s.label}>Experience Level</Text>
@@ -166,8 +169,10 @@ export default function SetupScreen({ navigation }: any) {
           </View>
 
           <Text style={s.label}>Training Focus</Text>
-          <View style={s.chipRow}>
-            {FOCUS.map((f) => <Chip key={f} label={f} active={trainingFocus === f} onPress={() => setFocus(f)} />)}
+          <View style={s.chipCol}>
+            <Chip label="Strength" sub="Max strength focus (3–6 reps)" active={trainingFocus === 'Strength'} onPress={() => setFocus('Strength')} />
+            <Chip label="Hypertrophy" sub="Muscle growth focus (8–12 reps)" active={trainingFocus === 'Hypertrophy'} onPress={() => setFocus('Hypertrophy')} />
+            <Chip label="Endurance" sub="Muscular endurance (12–20 reps)" active={trainingFocus === 'Endurance'} onPress={() => setFocus('Endurance')} />
           </View>
         </View>
 
@@ -227,6 +232,9 @@ const s = StyleSheet.create({
   chipOn:      { backgroundColor: '#F5C518', borderColor: '#F5C518' },
   chipTxt:     { color: '#888', fontWeight: '700', fontSize: 13 },
   chipTxtOn:   { color: '#000' },
+  chipSub:     { color: '#444', fontSize: 10, marginTop: 2 },
+  chipSubOn:   { color: '#000', opacity: 0.7 },
+  chipCol:     { gap: 10 },
 
   btn:         {
     backgroundColor: '#F5C518', paddingVertical: 16, borderRadius: 14,

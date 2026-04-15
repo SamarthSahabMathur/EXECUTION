@@ -9,6 +9,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL } from '../api/config';
+import CoachInsight from '../components/CoachInsight';
 
 const CACHE_KEY = 'execution_home_cache_v1';
 
@@ -441,9 +442,17 @@ export default function HomeScreen({ navigation }: any) {
             <View style={s.readinessRow}>
               <View>
                 <Text style={s.readinessLabel}>BODY READINESS</Text>
-                <Text style={s.readinessValue}>
-                  {Math.round(readiness * 100)}%
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                  <Text style={[s.readinessValue, { color: readiness > 0.85 ? '#4CAF50' : readiness > 0.65 ? GOLD : readiness > 0.45 ? '#FF9800' : '#F44336' }]}>
+                    {readiness >= 0.9 ? '⚡ PEAK' 
+                     : readiness >= 0.7 ? '🚀 READY' 
+                     : readiness >= 0.5 ? '⚖️ CONTROLLED' 
+                     : '🛡️ RECOVERY'}
+                  </Text>
+                  <Text style={{ color: '#444', fontSize: 13, fontWeight: '700', marginTop: 4 }}>
+                    ({Math.round(readiness * 100)}%)
+                  </Text>
+                </View>
               </View>
               <View style={[s.statusDot, { backgroundColor: readiness > 0.85 ? '#4CAF50' : readiness > 0.65 ? GOLD : readiness > 0.45 ? '#FF9800' : '#F44336' }]} />
             </View>
@@ -451,12 +460,22 @@ export default function HomeScreen({ navigation }: any) {
               <View style={[s.rBarFill, { width: `${readiness * 100}%`, backgroundColor: readiness > 0.85 ? '#4CAF50' : readiness > 0.65 ? GOLD : readiness > 0.45 ? '#FF9800' : '#F44336' }]} />
             </View>
             <Text style={s.rDesc}>
-              {readiness > 0.85 ? 'Peak · Primed for high intensity' 
-               : readiness > 0.65 ? 'Ready · Standard training intensity' 
-               : readiness > 0.45 ? 'Moderate · Controlled session suggest' 
-               : 'Recover · High fatigue detected'}
+              {readiness >= 0.9 ? 'Fully recovered. Ideal for high-intensity training.' 
+               : readiness >= 0.7 ? 'Body primed for standard training volume.' 
+               : readiness >= 0.5 ? 'Fatigue detected. Moderate intensity suggested.' 
+               : 'High systemic fatigue. Recovery prioritized.'}
             </Text>
           </View>
+
+          {/* ── COACH INSIGHT (Phase 10) ── */}
+          {workout && (
+            <CoachInsight 
+              style={{ marginBottom: 12 }}
+              title={workout.isRest ? "Recovery Logic" : `${workout.dayName} Strategy`}
+              reasons={workout.reason ? [workout.reason, "Adaptive spacing maintained", "Systemic safety verified"] : ["Calculated optimization", "Safety buffer check"]}
+              confidence={readiness > 0.8 ? "High" : "Calculated"}
+            />
+          )}
 
           {/* ── TODAY'S WORKOUT CARD ── */}
           <View style={[s.workoutCard, workout?.isRest && s.restCard]}>

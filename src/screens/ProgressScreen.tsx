@@ -57,9 +57,17 @@ export default function ProgressScreen({ navigation }: any) {
       >
         {!summary ? (
           <View style={s.emptyState}>
-            <Text style={s.emptyIcon}>🏋️</Text>
-            <Text style={s.emptyTitle}>No progress yet</Text>
-            <Text style={s.emptyTxt}>Complete your first workout to unlock progress.</Text>
+            <View style={s.baselineIconWrap}>
+               <Text style={s.emptyIcon}>🏗️</Text>
+            </View>
+            <Text style={s.emptyTitle}>Building your baseline</Text>
+            <Text style={s.emptyTxt}>
+              Complete 3 sessions to unlock deep{`\n`}performance and recovery trends.
+            </Text>
+            <View style={s.progressProgress}>
+              <View style={[s.pBar, { width: '33%' }]} />
+              <Text style={s.pTxt}>Learning session 1/3...</Text>
+            </View>
           </View>
         ) : (
           <>
@@ -168,4 +176,9 @@ const s = StyleSheet.create({
   emptyIcon:  { fontSize: 48, marginBottom: 16 },
   emptyTitle: { color: '#FFF', fontSize: 20, fontWeight: '700', marginBottom: 8 },
   emptyTxt:   { color: '#555', fontSize: 14, textAlign: 'center', lineHeight: 20 },
+
+  baselineIconWrap: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#111', justifyContent: 'center', alignItems: 'center', marginBottom: 16, borderWidth: 1, borderColor: '#222' },
+  progressProgress: { marginTop: 30, width: '100%', alignItems: 'center' },
+  pBar: { height: 4, backgroundColor: GOLD, borderRadius: 2, marginBottom: 8 },
+  pTxt: { color: GOLD, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
 });

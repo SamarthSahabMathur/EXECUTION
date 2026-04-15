@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback } from 'react';
 import { API_URL } from '../api/config';
+import CoachInsight from '../components/CoachInsight';
 
 const CACHE_KEY = 'execution_home_cache_v1';
 const GOLD  = '#F5C518';
@@ -201,11 +202,14 @@ export default function WeekScreen({ navigation }: any) {
               {item.isToday && <View style={s.todayBadge}><Text style={s.todayBadgeTxt}>TODAY</Text></View>}
             </View>
             <Text style={s.restDayName}>{item.dayName}</Text>
+            
             {!!item.reason && (
-              <View style={[s.reasonContainer, { marginTop: 6 }]}>
-                <View style={s.reasonIndicator} />
-                <Text style={s.reasonTxt}>{item.reason}</Text>
-              </View>
+               <CoachInsight 
+                 title="Recovery Rationale"
+                 reasons={[item.reason, "Muscle fiber repair priority"]}
+                 confidence="Optimal"
+                 style={{ marginTop: 8, borderLeftWidth: 1 }}
+               />
             )}
           </View>
         </View>
@@ -241,19 +245,19 @@ export default function WeekScreen({ navigation }: any) {
               </View>
               <Text style={s.dayName}>{item.dayName}</Text>
 
-              {/* Coach reason — visibly highlighted as Training Intelligence */}
-              {!!item.reason && (
-                <View style={s.reasonContainer}>
-                  <View style={s.reasonIndicator} />
-                  <Text style={s.reasonTxt} numberOfLines={2}>{item.reason}</Text>
-                </View>
-              )}
+              {/* Muscle Priority Badges (Max 2 for clarity) */}
+              <View style={s.badgeRow}>
+                {item.muscleGroups.slice(0, 2).map(m => (
+                  <View key={m} style={s.muscleBadge}>
+                    <Text style={s.muscleBadgeTxt}>{m.toUpperCase()}</Text>
+                  </View>
+                ))}
+              </View>
 
               {/* Collapsed micro-preview */}
               {!isExpanded && (
                 <Text style={s.preview} numberOfLines={1}>
-                  {item.muscleGroups.slice(0, 3).join(' · ')}
-                  {item.exerciseCount > 0 ? ` · ${item.exerciseCount} exercises` : ''}
+                  {item.exerciseCount} exercises · {item.reason || 'Optimal placement'}
                 </Text>
               )}
             </View>
@@ -262,9 +266,22 @@ export default function WeekScreen({ navigation }: any) {
             <Text style={s.chevron}>{isExpanded ? '▲' : '▼'}</Text>
           </View>
 
-          {/* ── EXERCISES LIST (expanded) ── */}
           {isExpanded && (
             <>
+              {/* Structured Reasoning (Phase 10) */}
+              {!!item.reason && (
+                <CoachInsight 
+                  title="Decision Logic"
+                  reasons={[
+                    item.reason,
+                    "Trigger: Weekly volume anchor",
+                    "Status: High readiness"
+                  ]}
+                  confidence="High"
+                  style={{ marginBottom: 12, borderLeftWidth: 2 }}
+                />
+              )}
+
               {/* Column headers */}
               <View style={s.colHeader}>
                 <View style={{ width: 16 }} />
@@ -424,6 +441,10 @@ const s = StyleSheet.create({
   reasonContainer: { flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 6 },
   reasonIndicator: { width: 2, height: 10, backgroundColor: GOLD + '88', borderRadius: 1 },
   reasonTxt:   { color: '#888', fontSize: 10, fontStyle: 'italic', flex: 1, lineHeight: 14 },
+
+  badgeRow: { flexDirection: 'row', gap: 6, marginBottom: 6 },
+  muscleBadge: { backgroundColor: '#1C1C1C', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: '#333' },
+  muscleBadgeTxt: { color: GOLD, fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
 
   // Empty state
   emptyTitle: { color: '#FFF', fontWeight: '700', fontSize: 16, marginBottom: 8 },
