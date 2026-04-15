@@ -64,6 +64,7 @@ export default function HomeScreen({ navigation }: any) {
   const [nutrition, setNutrition] = useState<any>(null);
   const [lastSessionWins, setLastSessionWins] = useState<string[]>([]);
   const [lastCoachNotes, setLastCoachNotes] = useState<any>(null);
+  const [coachStatus, setCoachStatus] = useState<any>(null);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [completedToday, setCompletedToday] = useState(false);
@@ -197,6 +198,14 @@ export default function HomeScreen({ navigation }: any) {
     }
   };
 
+  const fetchCoachStatus = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/coach/status`);
+      const json = await res.json();
+      if (json.success) setCoachStatus(json);
+    } catch { /* silent */ }
+  };
+
   // ── On mount: load cache FIRST, then fetch fresh data ───────────────────────
   // This eliminates the race condition where useFocusEffect fired fetchToday()
   // before AsyncStorage finished reading, causing loading=true to override cache.
@@ -232,6 +241,7 @@ export default function HomeScreen({ navigation }: any) {
       // Step 2: Fetch fresh data — workoutRef.current is now set if cache existed,
       // so fetchToday() will NOT show a loading spinner (hadData = true)
       fetchToday();
+      fetchCoachStatus();
     })();
   }, []);
 
@@ -244,6 +254,7 @@ export default function HomeScreen({ navigation }: any) {
       return; // mount useEffect handles first load — skip to avoid double fetch
     }
     fetchToday();
+    fetchCoachStatus();
   }, []));
 
   const logBodyWeight = async () => {
@@ -364,6 +375,24 @@ export default function HomeScreen({ navigation }: any) {
         </View>
 
         <View style={s.content}>
+
+          {/* ── COACH STRATEGY BANNER (Phase 7) ── */}
+          {coachStatus && coachStatus.status !== 'maintain' && (
+            <TouchableOpacity 
+              style={[s.coachBanner, coachStatus.status === 'push' ? s.pushB : s.deloadB]}
+              onPress={() => navigation.navigate('CoachHub')}
+              activeOpacity={0.8}
+            >
+              <View style={s.coachIconWrap}>
+                <Text style={s.coachIcon}>{coachStatus.status === 'push' ? '⚡' : '🛡️'}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.coachBTitle}>{coachStatus.status === 'push' ? 'STRATEGY: PUSH RECOMMENDED' : 'STRATEGY: DELOAD SUGGESTED'}</Text>
+                <Text style={s.coachBSub} numberOfLines={1}>{coachStatus.reason}</Text>
+              </View>
+              <Text style={s.chevron}>→</Text>
+            </TouchableOpacity>
+          )}
 
           {/* ── STREAK CARD ── */}
           <View style={s.streakCard}>
@@ -691,4 +720,18 @@ const s = StyleSheet.create({
   quoteStrip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: 1, borderColor: '#0D0D0D' },
   quoteMark: { color: GOLD, fontSize: 18, fontWeight: '900', lineHeight: 22, alignSelf: 'flex-start' },
   quoteTxt: { color: '#444', fontSize: 12, fontStyle: 'italic', textAlign: 'center', flex: 1, lineHeight: 18 },
+
+  // Coach Banner Styles
+  coachBanner: {
+    backgroundColor: CARD, borderRadius: 16, padding: 14, marginBottom: 16,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    borderWidth: 1, borderColor: '#1C1C1C',
+  },
+  pushB: { borderLeftWidth: 4, borderLeftColor: GOLD },
+  deloadB: { borderLeftWidth: 4, borderLeftColor: '#FF6B35' },
+  coachIconWrap: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' },
+  coachIcon: { fontSize: 18 },
+  coachBTitle: { color: '#FFF', fontSize: 12, fontWeight: '900', letterSpacing: 0.5 },
+  coachBSub: { color: '#666', fontSize: 11, marginTop: 2 },
+  chevron: { color: '#333', fontSize: 18, fontWeight: '900' },
 });

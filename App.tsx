@@ -20,6 +20,7 @@ import WorkoutScreen  from './src/screens/WorkoutScreen';
 import ProgressScreen from './src/screens/ProgressScreen';
 import WeekScreen     from './src/screens/WeekScreen';
 import ProfileScreen  from './src/screens/ProfileScreen';
+import CoachHub       from './src/screens/CoachHub';
 
 const Stack = createNativeStackNavigator();
 
@@ -122,6 +123,7 @@ export default function App() {
             <Stack.Screen name="Setup"   component={SetupScreen}  />
             <Stack.Screen name="Home"    component={MainTabs}      />
             <Stack.Screen name="Workout" component={WorkoutScreen} />
+            <Stack.Screen name="CoachHub" component={CoachHub} />
           </Stack.Navigator>
         </NavigationContainer>
       </GestureHandlerRootView>

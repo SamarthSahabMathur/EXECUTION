@@ -54,9 +54,193 @@ const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/execut
 const MAX_WORKOUT_LOGS = 90;
 const MAX_BODY_WEIGHT_ENTRIES = 52; // 1 year weekly
 
-// ──────────────────────────────────────────────────────────────────────────────
-// PURE UTILITY FUNCTIONS
-// ──────────────────────────────────────────────────────────────────────────────
+const { simulateCoach } = require('./controllers/debugController');
+
+const helmet      = require('helmet');
+const compression = require('compression');
+const rateLimit   = require('express-rate-limit');
+const morgan      = require('morgan');
+const { randomUUID } = require('node:crypto');
+const crypto      = require('node:crypto');
+
+const app = express();
+
+const APP_VERSION = '1.0.0';
+
+// ── 1. TRACEABILITY & METRICS ───────────────────────────────────────────────
+let totalRequests = 0;
+let debugEnabled = process.env.DEBUG_ENABLED === 'true';
+
+app.use((req, res, next) => {
+  req.id = randomUUID();
+  totalRequests++;
+  res.setHeader('X-Request-Id', req.id);
+  res.setHeader('X-App-Version', APP_VERSION);
+  next();
+});
+
+// ── 2. OBSERVABILITY (MORGAN) ───────────────────────────────────────────────
+morgan.token('id', (req) => req.id);
+morgan.token('res-size', (req, res) => res.getHeader('Content-Length'));
+
+app.use(morgan(':id :method :url :status :res-size :response-time ms', {
+  skip: (req) => req.path === '/health' || req.path === '/metrics'
+}));
+
+// Slow Request Detector
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const duration = Date.now() - start;
+    if (duration > 3000) {
+      console.warn({ type: 'SLOW_REQUEST', path: req.path, duration, id: req.id });
+    }
+  });
+  next();
+});
+
+// ── 3. SECURITY & PERFORMANCE ───────────────────────────────────────────────
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false
+}));
+
+app.use(compression({ threshold: 1024 }));
+app.use(cors());
+app.use(express.json());
+
+// ── 4. DEFENSIVE RATE LIMITING ──────────────────────────────────────────────
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.headers['x-forwarded-for'] || req.ip)
+});
+
+const debugLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { message: "Too many debug requests. Try later." },
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
+// Target dynamic API routes only for no-store
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
+// Apply limiters
+app.use('/api/', apiLimiter);
+app.use('/api/debug/', debugLimiter);
+
+// ── 5. DEBUG GUARD (TIMING SAFE) ───────────────────────────────────────────
+app.use('/api/debug', (req, res, next) => {
+  if (!debugEnabled) return res.status(503).json({ message: "Debug temporarily disabled" });
+  
+  const provided = req.headers['x-debug-key'] || "";
+  const expected = process.env.DEBUG_KEY || "";
+  
+  // High reliability guard for Simulation logic
+  if (process.memoryUsage().heapUsed > 450 * 1024 * 1024) {
+     console.error("Memory threshold exceeded - Blocking Simulation");
+     return res.status(503).json({ error: "Server pressure: Simulation blocked" });
+  }
+
+  if (provided.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(expected))) {
+    return res.status(403).end();
+  }
+  next();
+});
+
+// ── 6. PRODUCTION HEARTBEAT ───────────────────────────────────────────────
+app.get('/health', (req, res) => {
+  const dbStatus = mongoose.connection.readyState === 1 ? 'up' : 'down';
+  res.status(200).json({ 
+    status: 'ok', 
+    db: dbStatus, 
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    version: APP_VERSION
+  });
+});
+
+// Serving Coach Dashboard Static Files
+app.use('/debug/static', express.static(__dirname + '/static'));
+
+// Phase 6 Diagnostic Routes
+app.get('/api/debug/simulate/:mode', simulateCoach);
+
+const { analyzePlateau } = require('./coachEngine');
+
+// Phase 7 Strategy Routes (User-Facing)
+app.get('/api/coach/status', async (req, res) => {
+  try {
+    const user = await User.findOne({}); // Singleton pattern for now
+    if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+
+    const state = getSafeState(user);
+    const logs = user.workoutLogs || [];
+    
+    // Map workout logs into the history format expected by coachEngine
+    const history = logs.map((l, i) => ({
+      day: i,
+      performance: l.exercises?.[0]?.sets?.[0]?.reps || 0, // Fallback to first exercise reps for trend
+      sysFatigue: l.systemicFatigue || 0,
+      fitness: l.recoveryHint || 0, // Mock usage
+      isWorkout: true
+    }));
+
+    // Trigger analysis
+    const analysis = analyzePlateau(state, history);
+    
+    // Curate trend data for mobile (Last 14 workout sessions)
+    const trendData = history.slice(-14).map(h => ({
+      day: h.day,
+      perf: h.performance,
+      fatigue: h.sysFatigue
+    }));
+
+    res.json({
+      success: true,
+      status: analysis.recommendation || 'maintain',
+      plateau: analysis.plateau,
+      reason: analysis.reason,
+      trendData,
+      activeStrategy: state.pushPhase?.active ? 'push' : (state.isDeloading ? 'deload' : 'standard')
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ success: false, error: e.message });
+  }
+});
+
+app.post('/api/coach/commit', async (req, res) => {
+  try {
+    const { strategy } = req.body; // 'push' | 'deload'
+    const user = await User.findOne({});
+    if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+
+    const state = getSafeState(user);
+    
+    if (strategy === 'push') {
+       state.pushPhase = { active: true, day: 0, calendarStart: Date.now(), type: 'manual' };
+    } else if (strategy === 'deload') {
+       state.isDeloading = true;
+       state.deloadDaysRemaining = 7;
+    }
+
+    user.fatigueState = state;
+    user.markModified('fatigueState');
+    await user.save();
+
+    res.json({ success: true, strategy });
+  } catch (e) {
+     res.status(500).json({ success: false, error: e.message });
+  }
+});
 
 function todayKey() {
   return new Date().toISOString().slice(0, 10);
@@ -466,6 +650,16 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
 }));
 app.use(express.json());
+
+// ── 6. PRODUCTION HEARTBEAT ───────────────────────────────────────────────
+app.get('/health', (req, res) => {
+  const dbStatus = mongoose.connection.readyState === 1 ? 'up' : 'down';
+  res.status(200).json({ status: 'ok', db: dbStatus, timestamp: new Date().toISOString() });
+});
+
+app.get('/metrics', (req, res) => {
+  res.json({ totalRequests, memory: process.memoryUsage().heapUsed });
+});
 
 const api = express.Router();
 

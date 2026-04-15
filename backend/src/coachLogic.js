@@ -117,13 +117,28 @@ function getPoorEntry(user, id) {
 function updatePoorStreaksAndMaybeDeload(user, lastSnap, normalized) {
   const deloads = [];
   const prevById = new Map((lastSnap || []).map((e) => [e.id, e]));
+  const state = user.fatigueState || {};
+
   for (const cur of normalized || []) {
     const prev = prevById.get(cur.id);
     if (!prev) continue;
     const entry = getPoorEntry(user, cur.id);
+    
     if (isSessionDrop(prev, cur)) {
       entry.streak = (entry.streak || 0) + 1;
-      if (entry.streak >= 3) {
+      
+      let isFatigued = false;
+      if (state.systemicFatigue > 1.0) isFatigued = true;
+      
+      const m = String(cur.muscleGroup || '').toLowerCase();
+      // map to targets (simplified)
+      const targetMap = { 'arms':'biceps' };
+      const t = targetMap[m] || m;
+      if (state.muscles && state.muscles[t] && state.muscles[t].fatigue > 0.70) {
+        isFatigued = true;
+      }
+
+      if (entry.streak >= 2 && isFatigued) {
         applyLocalDeload(user, cur.id);
         deloads.push({ exerciseId: cur.id, exerciseName: cur.name || 'Exercise' });
         entry.streak = 0;
@@ -297,15 +312,14 @@ function adjustWeight(prevWeight, avgRPE, recentIncreases = 0) {
 function shouldDeload(state) {
   if (!state) return false;
   
-  const systemicExhausted = state.systemicFatigue > 0.85;
+  const systemicExhausted = state.systemicFatigue > 1.2;
   
-  // Reuse existing readiness logic from fatigueEngine
   const muscles = Object.values(state.muscles || {});
-  const avgFatigue = muscles.reduce((sum, m) => sum + m.fatigue, 0) / muscles.length;
-  const sys = Math.min(1, state.systemicFatigue);
-  const readiness = 1 - (avgFatigue * 0.7 + sys * 0.3);
-
-  return systemicExhausted && readiness < 0.4;
+  const avgFatigue = muscles.reduce((sum, m) => sum + Math.max(0, m.fatigue - m.fitness), 0) / muscles.length;
+  // If avg performance is significantly dropping across the board
+  // where accumulated fatigue outweighs fitness heavily
+  
+  return systemicExhausted && avgFatigue > 0.8;
 }
 
 // ─── EXPORTS ──────────────────────────────────────────────────────────────────

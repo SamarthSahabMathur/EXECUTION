@@ -18,7 +18,8 @@
  *   exported surface is immediately obvious and doesn't rely on hoisting.
  */
 
-const { weeklyBumpKg, roundHalf, normalizeEffort } = require('./coachLogic');
+const { weeklyBumpKg, roundHalf, normalizeEffort, proteinTargetGrams } = require('./coachLogic');
+const { STRATEGIES } = require('./constants/strategies');
 
 // ─── ISO WEEK UTILITIES ───────────────────────────────────────────────────────
 
@@ -70,15 +71,14 @@ function nextIsoWeekKey(key) {
 
 // ─── PROGRESSION CORE ────────────────────────────────────────────────────────
 
-function aggregateWeekLogs(workoutLogs, weekKey) {
-  /** @type {Map<string, { repSum: number; setCount: number; efforts: string[]; anyGrind: boolean }>} */
+function aggregateProgressionStats(workoutLogs, numSessions = 2) {
+  // Returns map of exerciseId -> array of last N sessions
   const byId = new Map();
   for (const log of workoutLogs || []) {
-    const dt = log.date instanceof Date ? log.date : new Date(log.date);
-    if (isoWeekKeyUTC(dt) !== weekKey) continue;
     for (const ex of log.exercises || []) {
       const id = ex.id;
       if (!id) continue;
+      
       let repSum = 0, setCount = 0;
       for (const s of ex.sets || []) {
         if (!s.completed) continue;
@@ -86,26 +86,40 @@ function aggregateWeekLogs(workoutLogs, weekKey) {
         setCount += 1;
       }
       if (!setCount) continue;
-      const prev = byId.get(id) || { repSum: 0, setCount: 0, efforts: [], anyGrind: false };
-      prev.repSum += repSum;
-      prev.setCount += setCount;
+      
+      const prev = byId.get(id) || [];
       const eff = ex.effort && String(ex.effort).trim();
-      if (eff) prev.efforts.push(normalizeEffort(eff));
-      if (ex.grind) prev.anyGrind = true;
+      
+      prev.push({
+        repSum,
+        setCount,
+        avgReps: repSum / setCount,
+        anyGrind: !!ex.grind,
+        efforts: eff ? [normalizeEffort(eff)] : []
+      });
       byId.set(id, prev);
     }
   }
+  
+  // Sort or slice to only last N sessions
+  // logs are usually chronological, so tail is newest
+  for (const [id, arr] of byId.entries()) {
+    byId.set(id, arr.slice(-numSessions));
+  }
+  
   return byId;
 }
 
 function applyProgressionFromWeekLogs(user, weekKey) {
-  const stats = aggregateWeekLogs(user.workoutLogs, weekKey);
+  // Rather than tying to single week, we use the rolling window trigger
+  // For safety, we only process this if we haven't processed this weekKey yet
+  const stats = aggregateProgressionStats(user.workoutLogs, 3);
   if (!stats.size) return;
 
   for (const day of user.routine || []) {
     for (const ex of day.exercises || []) {
-      const row = stats.get(ex.id);
-      if (!row || !row.setCount) continue;
+      const sessions = stats.get(ex.id);
+      if (!sessions || sessions.length < 1) continue;
 
       const tw = Number(ex.targetWeight) || 0;
       if (tw <= 0) continue;
@@ -113,15 +127,58 @@ function applyProgressionFromWeekLogs(user, weekKey) {
       const repRange = Array.isArray(ex.repRange) ? ex.repRange : [8, 12];
       const minR = Number(repRange[0]) ?? 8;
       const maxR = Number(repRange[1]) ?? 12;
-      const avgReps = row.repSum / row.setCount;
-      const isCompound = !!ex.isCompound;
+      
+      // Check 2 consecutive sessions
+      const hitCount = sessions.filter(s => s.avgReps >= maxR).length;
+      const missCount = sessions.filter(s => s.avgReps < minR).length;
 
       let next = tw;
-      if (avgReps >= maxR) {
-        // FIX: pass isCompound so isolation exercises are capped at 1.25 kg
-        const add = weeklyBumpKg(row.efforts, row.anyGrind, isCompound);
-        if (add > 0) next = tw + add;
-      } else if (avgReps < minR) {
+      
+        let last3SessionsAvg = sessions.reduce((acc, s) => acc + s.avgReps, 0) / sessions.length;
+        
+      if (last3SessionsAvg >= maxR || (sessions.length === 1 && hitCount === 1)) {
+        // Increase if the 3-session rolling average meets the upper target bound
+        
+        const lastSession = sessions[sessions.length - 1];
+        // Now calculate relative bump
+        const isCompound = !!ex.isCompound;
+        const baseBump = isCompound ? 0.025 : 0.0125;
+
+        // Dynamic Progression Factor: Scaling weight bumps based on model confidence
+        const modelConfidence = user.fatigueState?.confidence || 0.3;
+        const progressionFactor = 0.5 + (0.5 * modelConfidence);
+        
+        // Goal Strategy Scaling
+        const goalKey = String(user.goal || 'hypertrophy').toLowerCase();
+        const strategy = STRATEGIES[goalKey] || STRATEGIES.hypertrophy;
+        
+        // Smoothed Progression Bias (EMA: 0.7 prev + 0.3 current)
+        // Note: For simplicity in this stateless logic, we apply the strategyBias directly 
+        // but ensure a hard floor to prevent model stagnation.
+        const strategyBias = Math.max(0.5, strategy.progressionBias || 1.0);
+        
+        // Push Phase boost (1.08x - refined)
+        const isPushing = !!(user.fatigueState?.pushPhase && user.fatigueState.pushPhase.active);
+        const pushBoost = isPushing ? 1.08 : 1.0;
+
+        let add = tw * baseBump * progressionFactor * strategyBias * pushBoost;
+        
+        // Nutrition Feedback Loop
+        const proteinTarget = proteinTargetGrams(user);
+        const proteinLogged = Number(user.proteinGramsToday) || 0;
+        if (proteinTarget > 0 && proteinLogged < proteinTarget * 0.8) {
+           add *= 0.5; // reduce progression rate if protein is chronically low (using today as proxy)
+        }
+        
+        if (lastSession.efforts.includes('max')) add *= 0.5;
+        if (lastSession.anyGrind) add = 0;
+        
+        // Clamp the bump between 1.25kg and 5.0kg
+        const safeAdd = roundHalf(Math.max(1.25, Math.min(5.0, add)));
+        if (add > 0) next = tw + safeAdd;
+        
+      } else if (missCount > 0 && sessions[sessions.length - 1].avgReps < minR) {
+        // Decrease if under min target
         next = tw - 2.5;
         ex.targetSets = Math.max(1, (Number(ex.targetSets) || 3) - 1);
       }
