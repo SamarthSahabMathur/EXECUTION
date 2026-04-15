@@ -201,7 +201,12 @@ export default function WeekScreen({ navigation }: any) {
               {item.isToday && <View style={s.todayBadge}><Text style={s.todayBadgeTxt}>TODAY</Text></View>}
             </View>
             <Text style={s.restDayName}>{item.dayName}</Text>
-            {!!item.reason && <Text style={s.reasonTxt}>{item.reason}</Text>}
+            {!!item.reason && (
+              <View style={[s.reasonContainer, { marginTop: 6 }]}>
+                <View style={s.reasonIndicator} />
+                <Text style={s.reasonTxt}>{item.reason}</Text>
+              </View>
+            )}
           </View>
         </View>
       );
@@ -236,9 +241,12 @@ export default function WeekScreen({ navigation }: any) {
               </View>
               <Text style={s.dayName}>{item.dayName}</Text>
 
-              {/* Coach reason — always visible, very subtle */}
+              {/* Coach reason — visibly highlighted as Training Intelligence */}
               {!!item.reason && (
-                <Text style={s.reasonTxt} numberOfLines={2}>{item.reason}</Text>
+                <View style={s.reasonContainer}>
+                  <View style={s.reasonIndicator} />
+                  <Text style={s.reasonTxt} numberOfLines={2}>{item.reason}</Text>
+                </View>
               )}
 
               {/* Collapsed micro-preview */}
@@ -413,7 +421,9 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: '#1A1A1A',
   },
   planningTxt: { color: '#2A2A2A', fontSize: 11, textAlign: 'center' },
-  reasonTxt:   { color: '#282828', fontSize: 10, fontStyle: 'italic', marginTop: 3, lineHeight: 14 },
+  reasonContainer: { flexDirection: 'row', alignItems: 'center', marginTop: 4, gap: 6 },
+  reasonIndicator: { width: 2, height: 10, backgroundColor: GOLD + '88', borderRadius: 1 },
+  reasonTxt:   { color: '#888', fontSize: 10, fontStyle: 'italic', flex: 1, lineHeight: 14 },
 
   // Empty state
   emptyTitle: { color: '#FFF', fontWeight: '700', fontSize: 16, marginBottom: 8 },
