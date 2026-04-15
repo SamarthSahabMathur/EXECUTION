@@ -1022,17 +1022,48 @@ api.delete('/user/reset', async (_req, res) => {
 
 
 // ──────────────────────────────────────────────────────────────────────────────
+// HEALTH CHECK — used by the app to pre-warm Render on mount
+// ──────────────────────────────────────────────────────────────────────────────
+
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    ts: Date.now(),
+    db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+  });
+});
 
 app.use('/api', api);
 
-mongoose.connect(MONGODB_URI)
+// ── MongoDB Atlas + Render free-tier hardened connection ──────────────────────
+// - serverSelectionTimeoutMS: don't hang forever waiting for Atlas
+// - connectTimeoutMS: fail fast on cold start if Atlas unreachable
+// - socketTimeoutMS: kill idle sockets (Render shuts down idle connections)
+// - maxPoolSize: stay within Atlas M0 free tier connection limit (500 max, keep low)
+// - minPoolSize: keep 1 connection warm after cold start
+// - retryWrites already in URI, so writes survive primary failover
+mongoose.connect(MONGODB_URI, {
+  serverSelectionTimeoutMS: 10000,  // fail after 10s if Atlas unreachable
+  connectTimeoutMS:         10000,  // initial connect timeout
+  socketTimeoutMS:          45000,  // idle socket timeout
+  maxPoolSize:              10,     // M0 free tier: max 500 connections
+  minPoolSize:              1,      // keep 1 warm after cold start
+})
   .then(() => {
     app.listen(PORT, () => {
-      console.log('✅ MongoDB connected');
+      console.log('✅ MongoDB Atlas connected');
       console.log(`🚀 Backend on http://localhost:${PORT}`);
     });
   })
   .catch((err) => {
-    console.error('MongoDB connection error:', err);
+    console.error('❌ MongoDB connection error:', err.message);
     process.exit(1);
   });
+
+// Reconnect automatically if connection drops (Render restarts, Atlas failover)
+mongoose.connection.on('disconnected', () => {
+  console.warn('⚠️  MongoDB disconnected — will auto-reconnect');
+});
+mongoose.connection.on('reconnected', () => {
+  console.log('✅ MongoDB reconnected');
+});

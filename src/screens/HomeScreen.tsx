@@ -91,6 +91,8 @@ export default function HomeScreen({ navigation }: any) {
   const pulse = useRef(new Animated.Value(0.85)).current;
   const workoutRef = useRef<any>(null);
   workoutRef.current = workout;
+  // Tracks first focus — mount useEffect handles initial load, not useFocusEffect
+  const isFirstFocus = useRef(true);
 
   // Loading pulse animation
   useEffect(() => {
@@ -114,16 +116,20 @@ export default function HomeScreen({ navigation }: any) {
   const fetchToday = async () => {
     const hadData = !!workoutRef.current;
     let slowTimer: any = null;
+    // AbortController gives mobile fetch() a hard timeout (no built-in timeout on Android/iOS)
+    const controller = new AbortController();
+    const fetchTimeout = setTimeout(() => controller.abort(), 25000); // 25s max
     try {
       setRefreshError(false);
       setLoadError(false);
       if (!hadData) {
         setSlowMsg(false);
         setLoading(true);
-        // Show cold-start message after 6s — Render free tier takes ~30s to wake
-        slowTimer = setTimeout(() => setSlowMsg(true), 6000);
+        // Show cold-start message after 2s — Render free tier takes ~30s to wake
+        slowTimer = setTimeout(() => setSlowMsg(true), 2000);
       }
-      const res = await fetch(`${API_URL}/workout/today`);
+      const res = await fetch(`${API_URL}/workout/today`, { signal: controller.signal });
+      clearTimeout(fetchTimeout);
       const json = await res.json().catch(() => ({}));
       if (json.needsSetup) { navigation.replace('Setup'); return; }
       if (!res.ok) { hadData ? setRefreshError(true) : setLoadError(true); return; }
@@ -156,7 +162,8 @@ export default function HomeScreen({ navigation }: any) {
         navigation.replace('Setup');
       }
     } catch {
-      // Network failure — if we have cached data, keep showing it
+      // Network failure / timeout (AbortError) — if we have cached data, keep showing it
+      clearTimeout(fetchTimeout);
       if (!hadData) setLoadError(true);
       else setRefreshError(true);
     } finally {
@@ -167,19 +174,18 @@ export default function HomeScreen({ navigation }: any) {
   };
 
 
-  // Ping server on mount to pre-warm Render (fire and forget)
+  // ── On mount: load cache FIRST, then fetch fresh data ───────────────────────
+  // This eliminates the race condition where useFocusEffect fired fetchToday()
+  // before AsyncStorage finished reading, causing loading=true to override cache.
   useEffect(() => {
+    // Ping server to pre-warm Render (fire and forget)
     fetch(`${API_URL}/health`).catch(() => { });
-  }, []);
 
-  // Load cache immediately on mount
-  // If cache exists: show full home screen instantly, fetch fresh data in background
-  // If no cache: show spinner until server responds
-  useEffect(() => {
-    AsyncStorage.getItem(CACHE_KEY)
-      .then(raw => {
-        if (!raw) return;
-        try {
+    (async () => {
+      // Step 1: Read cache synchronously — show screen instantly if data exists
+      try {
+        const raw = await AsyncStorage.getItem(CACHE_KEY);
+        if (raw) {
           const cached = JSON.parse(raw);
           if (cached?.workout) {
             setWorkout(cached.workout);
@@ -192,18 +198,27 @@ export default function HomeScreen({ navigation }: any) {
             setLast7Days(cached.last7Days || []);
             setTotalStars(cached.totalStars || 0);
             setTrophyCount(cached.trophyCount || 0);
-            // KEY FIX: dismiss spinner — cached data is enough to render the full screen
-            // fetchToday() will still run and silently update with fresh server data
+            // Dismiss spinner — cached data renders the full screen instantly
+            // fetchToday() below will silently refresh with fresh server data
             setLoading(false);
           }
-        } catch { /* corrupt cache — ignore */ }
-      })
-      .catch(() => {});
+        }
+      } catch { /* corrupt cache — ignore */ }
+
+      // Step 2: Fetch fresh data — workoutRef.current is now set if cache existed,
+      // so fetchToday() will NOT show a loading spinner (hadData = true)
+      fetchToday();
+    })();
   }, []);
 
-
+  // On subsequent screen focuses (tab switches, back navigation) — refresh data
+  // Skip the FIRST focus since the mount useEffect above already handles it
   useFocusEffect(useCallback(() => {
     setDailyQuote(randomQuote());
+    if (isFirstFocus.current) {
+      isFirstFocus.current = false;
+      return; // mount useEffect handles first load — skip to avoid double fetch
+    }
     fetchToday();
   }, []));
 
