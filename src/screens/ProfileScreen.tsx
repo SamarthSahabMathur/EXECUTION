@@ -176,9 +176,9 @@ export default function ProfileScreen({ navigation }: any) {
   const bwMin      = bwSlice.length ? Math.min(...bwSlice.map(e => e.weight)) : 0;
   const bwMax      = bwSlice.length ? Math.max(...bwSlice.map(e => e.weight)) : 0;
 
-  const Chip = ({ label, active, onPress, sub }: { label: string; active: boolean; onPress: () => void; sub?: string }) => (
-    <TouchableOpacity key={label} style={[s.chip, active && s.chipOn, { flex: 1, minWidth: '45%' }]} onPress={onPress} activeOpacity={0.75}>
-      <Text style={[s.chipTxt, active && s.chipTxtOn]}>{label}</Text>
+  const Chip = ({ label, active, onPress, sub, full }: { label: string; active: boolean; onPress: () => void; sub?: string; full?: boolean }) => (
+    <TouchableOpacity key={label} style={[s.chip, active && s.chipOn, full ? { width: '100%' } : { flex: 1, minWidth: '45%' }]} onPress={onPress} activeOpacity={0.75}>
+      <Text style={[s.chipTxt, active && s.chipTxtOn]}>{label.slice(0,1).toUpperCase() + label.slice(1)}</Text>
       {sub && <Text style={[s.chipSub, active && s.chipSubOn]}>{sub}</Text>}
     </TouchableOpacity>
   );
@@ -362,10 +362,10 @@ export default function ProfileScreen({ navigation }: any) {
               </View>
 
               <EditLabel>Goal</EditLabel>
-              <View style={s.chipRow}>
-                <Chip label="Fat Loss" sub="Weight management" active={editForm.goal === 'Fat Loss'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Fat Loss' }))} />
-                <Chip label="Maintenance" sub="Preserve muscle" active={editForm.goal === 'Maintenance'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Maintenance' }))} />
-                <Chip label="Muscle Gain" sub="Growth focus" active={editForm.goal === 'Muscle Gain'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Muscle Gain' }))} />
+              <View style={s.chipCol}>
+                <Chip label="Fat Loss" sub="Weight management & toning" full active={editForm.goal === 'Fat Loss'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Fat Loss' }))} />
+                <Chip label="Maintenance" sub="Preserve muscle & energy" full active={editForm.goal === 'Maintenance'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Maintenance' }))} />
+                <Chip label="Muscle Gain" sub="Muscle growth focus" full active={editForm.goal === 'Muscle Gain'} onPress={() => setEditForm((f: any) => ({ ...f, goal: 'Muscle Gain' }))} />
               </View>
 
               <EditLabel>Experience</EditLabel>
@@ -379,10 +379,16 @@ export default function ProfileScreen({ navigation }: any) {
               </View>
 
               <EditLabel>Activity Level</EditLabel>
-              <Chip val={editForm.activityLevel} options={ACTIVITY} onChange={v => setEditForm((f: any) => ({ ...f, activityLevel: v }))} />
+              <View style={s.chipRow}>
+                {ACTIVITY.map(a => <Chip key={a} label={a} active={editForm.activityLevel === a} onPress={() => setEditForm((f: any) => ({ ...f, activityLevel: a }))} />)}
+              </View>
 
               <EditLabel>Training Focus</EditLabel>
-              <Chip val={editForm.trainingFocus} options={FOCUS} onChange={v => setEditForm((f: any) => ({ ...f, trainingFocus: v }))} />
+              <View style={s.chipCol}>
+                <Chip label="Strength" sub="Max strength (3–6 reps)" full active={editForm.trainingFocus === 'Strength'} onPress={() => setEditForm((f: any) => ({ ...f, trainingFocus: 'Strength' }))} />
+                <Chip label="Hypertrophy" sub="Muscle growth (8–12 reps)" full active={editForm.trainingFocus === 'Hypertrophy'} onPress={() => setEditForm((f: any) => ({ ...f, trainingFocus: 'Hypertrophy' }))} />
+                <Chip label="Endurance" sub="Muscular endurance (12–20 reps)" full active={editForm.trainingFocus === 'Endurance'} onPress={() => setEditForm((f: any) => ({ ...f, trainingFocus: 'Endurance' }))} />
+              </View>
 
               <TouchableOpacity style={[s.saveBtn, editSaving && { opacity: 0.7 }]}
                 onPress={saveEdit} disabled={editSaving}>
@@ -492,6 +498,7 @@ const s = StyleSheet.create({
   chipTxtOn:{ color: '#000' },
   chipSub:  { color: '#444', fontSize: 9, marginTop: 1 },
   chipSubOn:{ color: '#000', opacity: 0.7 },
+  chipCol:  { gap: 10, marginBottom: 4 },
   saveBtn:  { backgroundColor: GOLD, paddingVertical: 15, borderRadius: 12, alignItems: 'center', marginTop: 24 },
   saveBtnTxt:{ color: '#000', fontWeight: '900', fontSize: 15, letterSpacing: 1 },
 });
