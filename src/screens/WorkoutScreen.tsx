@@ -143,6 +143,7 @@ type WorkoutState = {
   // ── Coach effort modal ─────────────────────────────────────────────────────
   coachOpen:       boolean;
   coachEffortById: Record<string, string>;
+  coachRpeById:    Record<string, number>;
   coachGrind:      boolean;
   // ── Success modal ──────────────────────────────────────────────────────────
   showModal:        boolean;
@@ -179,6 +180,7 @@ type Action =
   | { type: 'OPEN_COACH';       initEffort: Record<string, string> }
   | { type: 'CLOSE_COACH' }
   | { type: 'SET_COACH_EFFORT'; exerciseId: string; effort: string }
+  | { type: 'SET_RPE';          exerciseId: string; rpe: number }
   | { type: 'TOGGLE_GRIND' }
   // Save lifecycle
   | { type: 'SET_SAVING'; saving: boolean }
@@ -308,6 +310,11 @@ function workoutReducer(state: WorkoutState, action: Action): WorkoutState {
       return { ...state, coachOpen: false };
     case 'SET_COACH_EFFORT':
       return { ...state, coachEffortById: { ...state.coachEffortById, [action.exerciseId]: action.effort } };
+    case 'SET_RPE':
+      return {
+        ...state,
+        coachRpeById: { ...state.coachRpeById, [action.exerciseId]: action.rpe },
+      };
     case 'TOGGLE_GRIND':
       return { ...state, coachGrind: !state.coachGrind };
 
@@ -446,6 +453,7 @@ export default function WorkoutScreen({ route, navigation }: any) {
       showFinishConfirm: false,
       coachOpen:       false,
       coachEffortById: {},
+      coachRpeById:    {},
       coachGrind:      false,
       showModal:        false,
       postLogLines:     [],
@@ -638,13 +646,13 @@ export default function WorkoutScreen({ route, navigation }: any) {
       dispatch({ type: 'OPEN_COACH', initEffort });
       return;
     }
-    void postWorkoutLog(false, {});
+    void postWorkoutLog(false, {}, {});
   }, [state.exercises, state.sessionNote]);
 
   const confirmCoachAndSave = useCallback(() => {
     dispatch({ type: 'CLOSE_COACH' });
-    void postWorkoutLog(state.coachGrind, state.coachEffortById);
-  }, [state.coachGrind, state.coachEffortById, state.exercises, state.sessionNote]);
+    void postWorkoutLog(state.coachGrind, state.coachEffortById, state.coachRpeById);
+  }, [state.coachGrind, state.coachEffortById, state.coachRpeById, state.exercises, state.sessionNote]);
 
   // ── POST workout/log ──────────────────────────────────────────────────────
 
@@ -661,7 +669,7 @@ export default function WorkoutScreen({ route, navigation }: any) {
       ...(exerciseHitTopRange(ex) ? { effort: effortById[ex.id] || 'challenging' } : {}),
     }));
 
-  const postWorkoutLog = async (grindThisSession: boolean, effortById: Record<string, string>) => {
+  const postWorkoutLog = async (grindThisSession: boolean, effortById: Record<string, string>, rpeMap: Record<string, number>) => {
     // ── Double-tap guard (synchronous ref — no re-render race) ────────────────
     if (isSavingRef.current) return;
     isSavingRef.current = true;
@@ -671,6 +679,7 @@ export default function WorkoutScreen({ route, navigation }: any) {
       dayName: workout.dayName,
       grindThisSession,
       exercises: buildPayload(effortById),
+      rpeMap,
       notes: state.sessionNote.trim(),
     });
 
@@ -999,6 +1008,18 @@ export default function WorkoutScreen({ route, navigation }: any) {
                         <Text style={[s.chipTxt, state.coachEffortById[ex.id] === key && s.chipTxtOn]}>
                           {key === 'max' ? 'Max effort' : key.charAt(0).toUpperCase() + key.slice(1)}
                         </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <Text style={[s.coachExName, { marginTop: 12, fontSize: 13, color: '#888' }]}>Intensity (RPE 1-10)</Text>
+                  <View style={s.chipRow}>
+                    {[7, 8, 9, 10].map(val => (
+                      <TouchableOpacity key={val}
+                        style={[s.chip, state.coachRpeById[ex.id] === val && s.chipOn, { paddingHorizontal: 12 }]}
+                        onPress={() => dispatch({ type: 'SET_RPE', exerciseId: ex.id, rpe: val })}
+                        activeOpacity={0.75}>
+                        <Text style={[s.chipTxt, state.coachRpeById[ex.id] === val && s.chipTxtOn]}>{val}</Text>
                       </TouchableOpacity>
                     ))}
                   </View>

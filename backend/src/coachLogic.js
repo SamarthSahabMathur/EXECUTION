@@ -268,6 +268,46 @@ function weeklyBumpKg(efforts, anyGrind, isCompound = true) {
   return STEP;                                  // easy or challenging → full step
 }
 
+/**
+ * RPE-driven load progression.
+ *   RPE <= 7:   Strong progress → increase weight (capped at 3 consecutive increases)
+ *   RPE 7.5-9: Sweet spot   → maintain/small bump if consistent
+ *   RPE >= 9.5: Overreached  → decrease or hold
+ */
+function adjustWeight(prevWeight, avgRPE, recentIncreases = 0) {
+  const w = Number(prevWeight) || 0;
+  if (w <= 0) return 20; // Default bar
+
+  const val = Number(avgRPE);
+  const rpe = isNaN(val) ? 7 : val;
+
+  // PROGRESSION CAP: Mimics real plateau behavior. 
+  // Hold weight after 3 consecutive increases to consolidate gains.
+  if (recentIncreases >= 3) return w;
+
+  if (rpe <= 7)   return roundHalf(w + 2.5);
+  if (rpe >= 9.5) return roundHalf(Math.max(2.5, w - 2.5));
+  return w;
+}
+
+/** 
+ * Physiological Deload Trigger.
+ * DUAL CONDITION: Prevents hyper-sensitive deloading.
+ */
+function shouldDeload(state) {
+  if (!state) return false;
+  
+  const systemicExhausted = state.systemicFatigue > 0.85;
+  
+  // Reuse existing readiness logic from fatigueEngine
+  const muscles = Object.values(state.muscles || {});
+  const avgFatigue = muscles.reduce((sum, m) => sum + m.fatigue, 0) / muscles.length;
+  const sys = Math.min(1, state.systemicFatigue);
+  const readiness = 1 - (avgFatigue * 0.7 + sys * 0.3);
+
+  return systemicExhausted && readiness < 0.4;
+}
+
 // ─── EXPORTS ──────────────────────────────────────────────────────────────────
 
 module.exports = {
@@ -284,4 +324,6 @@ module.exports = {
   proteinTargetGrams,
   weeklyBumpKg,
   roundHalf,
+  adjustWeight,
+  shouldDeload,
 };

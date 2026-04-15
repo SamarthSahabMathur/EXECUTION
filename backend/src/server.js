@@ -23,7 +23,15 @@ const cors      = require('cors');
 const mongoose  = require('mongoose');
 
 const User = require('./models/User');
-const { generateRoutine }              = require('./workoutEngine');
+const { 
+  generateRoutine, 
+  initState, 
+  getSafeState, 
+  applyWorkout, 
+  recover, 
+  getReadiness 
+} = require('./workoutEngine');
+
 const { maybeAdvanceWeeklyProgression, isoWeekKeyUTC } = require('./weeklyProgression');
 const {
   restGuidanceFromExercise,
@@ -35,6 +43,8 @@ const {
   resetNutritionIfNewDay,
   buildNutritionPayload,
   proteinTargetGrams,
+  adjustWeight,
+  shouldDeload,
 } = require('./coachLogic');
 
 const PORT        = process.env.PORT        || 5000;
@@ -481,6 +491,7 @@ api.post('/user/setup', async (req, res) => {
         generatedAt: engineResult.generatedAt,
         routineId:   engineResult.routineId,
       },
+      fatigueState:              initState(),
       targetCalories,
       currentDayIndex:           0,
       streak:                    0,
@@ -575,6 +586,7 @@ api.get('/workout/today', async (req, res) => {
         : null,
       totalStars:  user.totalStars || 0,
       trophyCount: (user.trophies || []).length,
+      readiness:   getReadiness(getSafeState(user)),
       // Pass routineId for cache validation
       routineId:   user.routineMeta?.routineId || '',
       weekPlan:    buildWeekPlan(user),
@@ -594,7 +606,7 @@ api.post('/workout/log', async (req, res) => {
       return res.status(400).json({ success: false, error: 'No plan found. Run setup first.' });
     }
 
-    const { dayName, exercises, grindThisSession, notes } = req.body || {};
+    const { dayName, exercises, grindThisSession, notes, rpeMap = {} } = req.body || {};
     if (!dayName || !Array.isArray(exercises) || !exercises.length) {
       return res.status(400).json({ success: false, error: 'Invalid workout payload' });
     }
@@ -602,6 +614,8 @@ api.post('/workout/log', async (req, res) => {
     const grindSession = !!grindThisSession;
     const t       = todayKey();
     const prevDate = user.lastWorkoutDate || '';
+
+    // 1. Data Sanitization & Normalization
     const lastSnap = Array.isArray(user.lastWorkout)
       ? user.lastWorkout.map((e) => ({
           id: e.id, name: e.name, muscleGroup: e.muscleGroup,
@@ -616,7 +630,6 @@ api.post('/workout/log', async (req, res) => {
       : [];
 
     const normalized = exercises.map((ex) => {
-      const top = hitsTopRepRangeFromPayload(ex);
       return {
         id:           String(ex.id   || '').slice(0, 60),
         name:         String(ex.name || 'Unknown').slice(0, 80),
@@ -630,32 +643,69 @@ api.post('/workout/log', async (req, res) => {
           reps:      Math.min(100, Math.max(1, Number(s.reps)  || 1)),
           completed: !!s.completed,
         })),
-        effort: top && ex.effort ? normalizeEffort(ex.effort) : '',
-        grind:  !!(top && grindSession),
+        effort: ex.effort ? normalizeEffort(ex.effort) : '',
+        grind:  !!grindSession,
       };
     });
 
+    // 2. Adaptive Fatigue Update
+    let state = getSafeState(user);
+    state = applyWorkout(state, normalized, rpeMap);
+    
+    // 3. RPE Weight Adjustment (Smoothed & Capped)
+    const currentRpeValues = Object.values(rpeMap).map(Number).filter((v) => !isNaN(v));
+    const currentAvgRPE    = currentRpeValues.length ? currentRpeValues.reduce((a, b) => a + b, 0) / currentRpeValues.length : 7;
+    
+    // Smooth against previous log's average if available
+    const lastLog = (user.workoutLogs || []).slice(-1)[0];
+    const prevAvgRPE = lastLog?.avgRPE || 7;
+    const smoothedRPE = smoothRPE(prevAvgRPE, currentAvgRPE);
+
+    for (const day of user.routine || []) {
+      for (const ex of day.exercises || []) {
+        if (exercises.some(e => e.id === ex.id)) {
+          // Calculate recent increases for this specific exercise
+          let recentIncreases = 0;
+          const relevantLogs = (user.workoutLogs || []).filter(l => (l.exercises || []).some(le => le.id === ex.id)).slice(-3);
+          
+          let lastW = ex.targetWeight;
+          for (let i = relevantLogs.length - 1; i >= 0; i--) {
+            const logEx = relevantLogs[i].exercises.find(le => le.id === ex.id);
+            if (logEx && logEx.targetWeight < lastW) {
+              recentIncreases++;
+              lastW = logEx.targetWeight;
+            } else {
+              break;
+            }
+          }
+
+          ex.targetWeight = adjustWeight(ex.targetWeight, smoothedRPE, recentIncreases);
+        }
+      }
+    }
+
+    state = recover(state);
+    const deloadTriggered = shouldDeload(state);
+    
+    // 4. Improvements & Feedback
     const improvements    = [...computeImprovements(lastSnap, exercises), ...computeStrengthPeaks(user, normalized)];
     const improvementLines = improvements.map(formatSummaryLine).filter(Boolean);
 
     const deloadResult   = updatePoorStreaksAndMaybeDeload(user, lastSnap, normalized);
-    const hadDeload      = (deloadResult.deloads || []).length > 0;
+    const hadDeload      = (deloadResult.deloads || []).length > 0 || deloadTriggered;
     const dropAny        = sessionHasAnyDrop(lastSnap, normalized);
-    const recoveryHint   = dropAny && !hadDeload ? '⚠️ Performance slightly down today — focus on recovery.' : null;
+    const recoveryHint   = deloadTriggered ? '🔴 CNS Exhaustion detected. Shifting future workouts to rest.' : (dropAny && !hadDeload ? '⚠️ Performance slightly down — focus on recovery.' : null);
+    
     const deloadFeedback = (deloadResult.deloads || []).map(
-      (d) => `⚠️ Recovery applied for ${d.exerciseName}. Load reduced to help you bounce back.`
+      (d) => `⚠️ Recovery applied for ${d.exerciseName}. Load reduced.`
     );
+    if (deloadTriggered) deloadFeedback.push('⚠️ Automatic Deload Triggered: Volume reduced to protect CNS.');
 
-    user.markModified('routine');
-    user.markModified('exercisePoorStreaks');
-
-    // Streak logic
+    // 5. User History & Streaks
     let newStreak = user.streak || 0;
-    if (!prevDate) {
-      newStreak = 1;
-    } else if (prevDate === t) {
-      newStreak = Math.max(1, user.streak || 1);
-    } else {
+    if (!prevDate) newStreak = 1;
+    else if (prevDate === t) newStreak = Math.max(1, user.streak || 1);
+    else {
       const diff = daysBetween(prevDate, t);
       if (diff === 1) newStreak = (user.streak || 0) + 1;
       else if (diff > 1) newStreak = 1;
@@ -669,39 +719,20 @@ api.post('/workout/log', async (req, res) => {
     user.bestStreak      = Math.max(Number(user.bestStreak) || 0, newStreak);
     user.currentDayIndex = (user.currentDayIndex + 1) % user.routine.length;
 
-    // Star reward for completing workout
-    user.totalStars = (user.totalStars || 0) + 1;
-    // Extra +2 stars for any PR
-    if (improvements.some((r) => r.type === 'peak')) {
-      user.totalStars += 2;
-    }
+    // 6. Adaptive Re-Generation
+    const engineResult = generateRoutine(user); 
+    user.routine = engineResult.days;
+    user.fatigueState = state;
+    user.routineMeta = {
+      ...user.routineMeta,
+      splitType: engineResult.splitType,
+      generatedAt: new Date(),
+      routineId: engineResult.routineId,
+    };
 
-    // ── Update precomputed stats (O(1) per save, avoids O(n) scan on read) ────
-    if (!user.cachedStats) user.cachedStats = { totalWorkouts: 0, totalVolumeTons: 0, bestWeightByExercise: {} };
-    user.cachedStats.totalWorkouts = (user.cachedStats.totalWorkouts || 0) + 1;
-    for (const ex of normalized) {
-      let sessionVol = 0;
-      let sessionMax = 0;
-      for (const s of ex.sets) {
-        if (!s.completed) continue;
-        sessionVol += (s.weight * s.reps);
-        if (s.weight > sessionMax) sessionMax = s.weight;
-      }
-      user.cachedStats.totalVolumeTons = parseFloat(
-        ((user.cachedStats.totalVolumeTons || 0) + sessionVol / 1000).toFixed(2)
-      );
-      const prevBest = user.cachedStats.bestWeightByExercise?.get
-        ? (user.cachedStats.bestWeightByExercise.get(ex.id) || 0)
-        : (user.cachedStats.bestWeightByExercise?.[ex.id] || 0);
-      if (sessionMax > prevBest) {
-        if (user.cachedStats.bestWeightByExercise?.set) {
-          user.cachedStats.bestWeightByExercise.set(ex.id, sessionMax);
-        } else {
-          user.cachedStats.bestWeightByExercise[ex.id] = sessionMax;
-        }
-      }
-    }
-    user.markModified('cachedStats');
+    // 7. Rewards & Stats
+    user.totalStars = (user.totalStars || 0) + 1;
+    if (improvements.some((r) => r.type === 'peak')) user.totalStars += 2;
 
     user.workoutLogs.push({
       date: new Date(), dayName, exercises: normalized,
@@ -709,22 +740,15 @@ api.post('/workout/log', async (req, res) => {
       notes: typeof notes === 'string' ? notes.slice(0, 500) : '',
     });
 
-    // Rolling cap
-    if (user.workoutLogs.length > MAX_WORKOUT_LOGS) {
-      user.workoutLogs = user.workoutLogs.slice(-MAX_WORKOUT_LOGS);
-    }
-    user.markModified('workoutLogs');
+    if (user.workoutLogs.length > MAX_WORKOUT_LOGS) user.workoutLogs = user.workoutLogs.slice(-MAX_WORKOUT_LOGS);
 
-    // Weekly completion rate (needed for trophy evaluation)
     const weeklyRate = calcWeeklyCompletionRate(user.workoutLogs, user.daysPerWeek);
+    const newTrophies = evaluateAndAwardTrophies(user, normalized, improvements, newStreak, weeklyRate, grindSession);
 
-    // Trophy evaluation
-    const newTrophies = evaluateAndAwardTrophies(
-      user, normalized, improvements, newStreak, weeklyRate, grindSession
-    );
-    if (newTrophies.length) {
-      user.markModified('trophies');
-    }
+    user.markModified('routine');
+    user.markModified('fatigueState');
+    user.markModified('workoutLogs');
+    user.markModified('trophies');
 
     await user.save();
 

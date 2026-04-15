@@ -1,155 +1,177 @@
-/**
- * workoutEngine.js — Smart Coach Decision Engine
- *
- * ARCHITECTURE:
- *   Step 1: Decision Engine   → adjusts user inputs intelligently
- *   Step 2: Split Selector    → picks correct split based on experience + adjusted days
- *   Step 3: Exercise Database → structured compound/isolation library
- *   Step 4: Template Picker   → movement-pattern-based selection (not random)
- *   Step 5: Generation Rules  → compound first, no dupes, push=pull balance
- *   Step 6: Week Structure    → rest day placement, recovery gaps, 48h rule
- *   Step 7: Reason System     → one-line coach comment per day
- */
+const {
+  initState,
+  getSafeState,
+  applyWorkout,
+  recover,
+  getReadiness
+} = require('./fatigueEngine');
 
-'use strict';
+const {
+  pickWorkout,
+  shouldRest,
+  getWorkoutReason
+} = require('./scheduler');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // STEP 3: EXERCISE DATABASE
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Each exercise: { id, name, muscle, movement, type, tags }
- * movement is the template slot it fills (critical for balanced selection)
- */
 const EXERCISES = [
-  // ── PUSH ──────────────────────────────────────────────────────────────────
-  { id: 'bench',        name: 'Bench Press',           muscle: 'Chest',     movement: 'horizontal_push', type: 'compound', tags: ['gym','barbell'] },
-  { id: 'incline_db',   name: 'Incline DB Press',      muscle: 'Chest',     movement: 'incline_push',    type: 'compound', tags: ['gym','home','dumbbell'] },
-  { id: 'pushup',       name: 'Push-Up',               muscle: 'Chest',     movement: 'horizontal_push', type: 'compound', tags: ['home','gym','bodyweight'] },
-  { id: 'db_press',     name: 'Dumbbell Press',        muscle: 'Chest',     movement: 'horizontal_push', type: 'compound', tags: ['home','gym','dumbbell'] },
-  { id: 'ohp',          name: 'Overhead Press',        muscle: 'Shoulders', movement: 'vertical_push',   type: 'compound', tags: ['gym','barbell','dumbbell'] },
-  { id: 'lat_raise',    name: 'Lateral Raise',         muscle: 'Shoulders', movement: 'shoulder_iso',    type: 'isolation', tags: ['home','gym','dumbbell'] },
-  { id: 'front_raise',  name: 'Front Raise',           muscle: 'Shoulders', movement: 'shoulder_iso',    type: 'isolation', tags: ['home','gym','dumbbell'] },
-  { id: 'pushdown',     name: 'Tricep Pushdown',       muscle: 'Arms',      movement: 'tricep_iso',      type: 'isolation', tags: ['gym','cable'] },
-  { id: 'skull',        name: 'Skull Crusher',         muscle: 'Arms',      movement: 'tricep_iso',      type: 'isolation', tags: ['gym','barbell'] },
-  { id: 'cable_fly',    name: 'Cable Fly',             muscle: 'Chest',     movement: 'chest_iso',       type: 'isolation', tags: ['gym','cable'] },
-  { id: 'db_fly',       name: 'DB Fly',                muscle: 'Chest',     movement: 'chest_iso',       type: 'isolation', tags: ['home','gym','dumbbell'] },
-
-  // ── PULL ──────────────────────────────────────────────────────────────────
-  { id: 'row',          name: 'Barbell Row',           muscle: 'Back',      movement: 'horizontal_pull', type: 'compound', tags: ['gym','barbell'] },
-  { id: 'db_row',       name: 'One-Arm DB Row',        muscle: 'Back',      movement: 'horizontal_pull', type: 'compound', tags: ['home','gym','dumbbell'] },
-  { id: 'lat_pulldown', name: 'Lat Pulldown',          muscle: 'Back',      movement: 'vertical_pull',   type: 'compound', tags: ['gym','cable'] },
-  { id: 'pullup',       name: 'Pull-Up',               muscle: 'Back',      movement: 'vertical_pull',   type: 'compound', tags: ['home','gym','bodyweight'] },
-  { id: 'seated_row',   name: 'Seated Cable Row',      muscle: 'Back',      movement: 'horizontal_pull', type: 'compound', tags: ['gym','cable'] },
-  { id: 'face_pull',    name: 'Face Pull',             muscle: 'Shoulders', movement: 'rear_delt',       type: 'isolation', tags: ['gym','cable'] },
-  { id: 'rear_delt',    name: 'Rear Delt Fly',         muscle: 'Shoulders', movement: 'rear_delt',       type: 'isolation', tags: ['home','gym','dumbbell'] },
-  { id: 'curl',         name: 'DB Bicep Curl',         muscle: 'Arms',      movement: 'bicep_iso',       type: 'isolation', tags: ['home','gym','dumbbell'] },
-  { id: 'hammer_curl',  name: 'Hammer Curl',           muscle: 'Arms',      movement: 'bicep_iso',       type: 'isolation', tags: ['home','gym','dumbbell'] },
-
-  // ── LEGS ──────────────────────────────────────────────────────────────────
-  { id: 'sq',           name: 'Back Squat',            muscle: 'Legs',      movement: 'squat',           type: 'compound', tags: ['gym','barbell'] },
-  { id: 'front_sq',     name: 'Front Squat',           muscle: 'Legs',      movement: 'squat',           type: 'compound', tags: ['gym','barbell'] },
-  { id: 'leg_press',    name: 'Leg Press',             muscle: 'Legs',      movement: 'squat',           type: 'compound', tags: ['gym','machine'] },
-  { id: 'rdl',          name: 'Romanian Deadlift',     muscle: 'Legs',      movement: 'hinge',           type: 'compound', tags: ['gym','home','barbell','dumbbell'] },
-  { id: 'deadlift',     name: 'Deadlift',              muscle: 'Legs',      movement: 'hinge',           type: 'compound', tags: ['gym','barbell'] },
-  { id: 'split_sq',     name: 'Bulgarian Split Squat', muscle: 'Legs',      movement: 'unilateral',      type: 'compound', tags: ['home','gym','dumbbell'] },
-  { id: 'leg_curl',     name: 'Leg Curl',              muscle: 'Legs',      movement: 'hamstring_iso',   type: 'isolation', tags: ['gym','machine'] },
-  { id: 'leg_ext',      name: 'Leg Extension',         muscle: 'Legs',      movement: 'quad_iso',        type: 'isolation', tags: ['gym','machine'] },
-  { id: 'calf_raise',   name: 'Standing Calf Raise',   muscle: 'Legs',      movement: 'calf',            type: 'isolation', tags: ['home','gym'] },
-
-  // ── CORE ──────────────────────────────────────────────────────────────────
-  { id: 'plank',        name: 'Plank',                 muscle: 'Core',      movement: 'core',            type: 'isolation', tags: ['home','gym','bodyweight'] },
-  { id: 'ab_wheel',     name: 'Ab Wheel Rollout',      muscle: 'Core',      movement: 'core',            type: 'isolation', tags: ['home','gym'] },
-  { id: 'cable_crunch', name: 'Cable Crunch',          muscle: 'Core',      movement: 'core',            type: 'isolation', tags: ['gym','cable'] },
+  { id: 'bench', name: 'Bench Press', muscle: 'Chest', movement: 'horizontal_push', type: 'compound', tags: ['gym', 'barbell'] },
+  { id: 'incline_db', name: 'Incline DB Press', muscle: 'Chest', movement: 'incline_push', type: 'compound', tags: ['gym', 'home', 'dumbbell'] },
+  { id: 'pushup', name: 'Push-Up', muscle: 'Chest', movement: 'horizontal_push', type: 'compound', tags: ['home', 'gym', 'bodyweight'] },
+  { id: 'db_press', name: 'Dumbbell Press', muscle: 'Chest', movement: 'horizontal_push', type: 'compound', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'ohp', name: 'Overhead Press', muscle: 'Shoulders', movement: 'vertical_push', type: 'compound', tags: ['gym', 'barbell', 'dumbbell'] },
+  { id: 'lat_raise', name: 'Lateral Raise', muscle: 'Shoulders', movement: 'shoulder_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'front_raise', name: 'Front Raise', muscle: 'Shoulders', movement: 'shoulder_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'pushdown', name: 'Tricep Pushdown', muscle: 'Arms', movement: 'tricep_iso', type: 'isolation', tags: ['gym', 'cable'] },
+  { id: 'skull', name: 'Skull Crusher', muscle: 'Arms', movement: 'tricep_iso', type: 'isolation', tags: ['gym', 'barbell'] },
+  { id: 'cable_fly', name: 'Cable Fly', muscle: 'Chest', movement: 'chest_iso', type: 'isolation', tags: ['gym', 'cable'] },
+  { id: 'db_fly', name: 'DB Fly', muscle: 'Chest', movement: 'chest_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'row', name: 'Barbell Row', muscle: 'Back', movement: 'horizontal_pull', type: 'compound', tags: ['gym', 'barbell'] },
+  { id: 'db_row', name: 'One-Arm DB Row', muscle: 'Back', movement: 'horizontal_pull', type: 'compound', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'lat_pulldown', name: 'Lat Pulldown', muscle: 'Back', movement: 'vertical_pull', type: 'compound', tags: ['gym', 'cable'] },
+  { id: 'pullup', name: 'Pull-Up', muscle: 'Back', movement: 'vertical_pull', type: 'compound', tags: ['home', 'gym', 'bodyweight'] },
+  { id: 'seated_row', name: 'Seated Cable Row', muscle: 'Back', movement: 'horizontal_pull', type: 'compound', tags: ['gym', 'cable'] },
+  { id: 'face_pull', name: 'Face Pull', muscle: 'Shoulders', movement: 'rear_delt', type: 'isolation', tags: ['gym', 'cable'] },
+  { id: 'rear_delt', name: 'Rear Delt Fly', muscle: 'Shoulders', movement: 'rear_delt', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'curl', name: 'DB Bicep Curl', muscle: 'Arms', movement: 'bicep_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'hammer_curl', name: 'Hammer Curl', muscle: 'Arms', movement: 'bicep_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'sq', name: 'Back Squat', muscle: 'Legs', movement: 'squat', type: 'compound', tags: ['gym', 'barbell'] },
+  { id: 'front_sq', name: 'Front Squat', muscle: 'Legs', movement: 'squat', type: 'compound', tags: ['gym', 'barbell'] },
+  { id: 'leg_press', name: 'Leg Press', muscle: 'Legs', movement: 'squat', type: 'compound', tags: ['gym', 'machine'] },
+  { id: 'rdl', name: 'Romanian Deadlift', muscle: 'Legs', movement: 'hinge', type: 'compound', tags: ['gym', 'home', 'barbell', 'dumbbell'] },
+  { id: 'deadlift', name: 'Deadlift', muscle: 'Legs', movement: 'hinge', type: 'compound', tags: ['gym', 'barbell'] },
+  { id: 'split_sq', name: 'Bulgarian Split Squat', muscle: 'Legs', movement: 'unilateral', type: 'compound', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'leg_curl', name: 'Leg Curl', muscle: 'Legs', movement: 'hamstring_iso', type: 'isolation', tags: ['gym', 'machine'] },
+  { id: 'leg_ext', name: 'Leg Extension', muscle: 'Legs', movement: 'quad_iso', type: 'isolation', tags: ['gym', 'machine'] },
+  { id: 'calf_raise', name: 'Standing Calf Raise', muscle: 'Legs', movement: 'calf', type: 'isolation', tags: ['home', 'gym'] },
+  { id: 'plank', name: 'Plank', muscle: 'Core', movement: 'core', type: 'isolation', tags: ['home', 'gym', 'bodyweight'] },
+  { id: 'ab_wheel', name: 'Ab Wheel Rollout', muscle: 'Core', movement: 'core', type: 'isolation', tags: ['home', 'gym'] },
+  { id: 'cable_crunch', name: 'Cable Crunch', muscle: 'Core', movement: 'core', type: 'isolation', tags: ['gym', 'cable'] },
 ];
 
-// Movement-template slots per day type
 const TEMPLATES = {
-  Push: [
-    'horizontal_push', 'incline_push', 'vertical_push', 'shoulder_iso', 'tricep_iso',
-  ],
-  Pull: [
-    'vertical_pull', 'horizontal_pull', 'rear_delt', 'bicep_iso',
-  ],
-  Legs: [
-    'squat', 'hinge', 'unilateral', 'hamstring_iso', 'calf', 'core',
-  ],
-  Upper: [
-    'horizontal_push', 'horizontal_pull', 'vertical_push', 'vertical_pull', 'bicep_iso', 'tricep_iso',
-  ],
-  Lower: [
-    'squat', 'hinge', 'unilateral', 'calf', 'core',
-  ],
-  'Full Body': [
-    'squat', 'horizontal_push', 'horizontal_pull', 'hinge', 'vertical_push', 'bicep_iso',
-  ],
-  'Full Body Heavy': [
-    'squat', 'hinge', 'horizontal_push', 'horizontal_pull', 'vertical_push', 'vertical_pull',
-  ],
+  Push: ['horizontal_push', 'incline_push', 'vertical_push', 'shoulder_iso', 'tricep_iso'],
+  Pull: ['vertical_pull', 'horizontal_pull', 'rear_delt', 'bicep_iso'],
+  Legs: ['squat', 'hinge', 'unilateral', 'hamstring_iso', 'calf', 'core'],
+  Upper: ['horizontal_push', 'horizontal_pull', 'vertical_push', 'vertical_pull', 'bicep_iso', 'tricep_iso'],
+  Lower: ['squat', 'hinge', 'unilateral', 'calf', 'core'],
+  'Full Body': ['squat', 'horizontal_push', 'horizontal_pull', 'hinge', 'vertical_push', 'bicep_iso'],
+  'Full Body Heavy': ['squat', 'hinge', 'horizontal_push', 'horizontal_pull', 'vertical_push', 'vertical_pull'],
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // STEP 1: DECISION ENGINE
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Evaluates user inputs and adjusts them intelligently — like a coach would.
- * Returns { finalDays, splitType, adjustments[] }
- */
 function runDecisionEngine(user) {
-  const experience   = String(user.experienceLevel || 'beginner').toLowerCase();
-  const goal         = String(user.goal            || 'maintenance').toLowerCase();
-  const focus        = String(user.trainingFocus   || 'hypertrophy').toLowerCase();
+  const experience = String(user.experienceLevel || 'beginner').toLowerCase();
+  const goal = String(user.goal || 'maintenance').toLowerCase();
   const requestedDays = Math.min(6, Math.max(2, Number(user.daysPerWeek) || 3));
 
-  let finalDays  = requestedDays;
-  let splitType  = '';
+  let finalDays = requestedDays;
+  let splitType = '';
   const adjustments = [];
 
-  // ── Rule 1: Beginners should not overtrain ───────────────────────────────
   if (experience === 'beginner' && requestedDays >= 5) {
     finalDays = 4;
-    adjustments.push(`Reduced to ${finalDays} days — beginners need more recovery between sessions.`);
+    adjustments.push(`Scaling to ${finalDays} days to ensure CNS recovery.`);
   }
 
-  // ── Rule 2: Fat loss + beginner → full body or upper/lower (NOT PPL) ────
-  const wantsFatLoss = goal.includes('fat') || goal.includes('loss');
-  if (wantsFatLoss && experience === 'beginner') {
-    // Fat loss beginners need max caloric burn; full body burns more per session
-    if (finalDays <= 3) {
-      splitType = 'full_body';
-    } else {
-      splitType = 'upper_lower';
-    }
-    adjustments.push('Full Body / Upper-Lower preferred for fat loss — maximizes caloric expenditure.');
-  }
-
-  // ── Rule 3: Strength focus → compound-heavy splits ───────────────────────
-  const wantsStrength = focus.includes('strength');
-  if (wantsStrength && !splitType) {
-    if (finalDays <= 3) {
-      splitType = 'full_body';
-      adjustments.push('Full Body split chosen — strength focus benefits from frequent compound practice.');
-    } else if (finalDays === 4) {
-      splitType = 'upper_lower';
-    }
-    // 5-6 days: let normal logic handle, strength focus will increase compound weight sets
-  }
-
-  // ── Rule 4: PPL only for intermediate/advanced + 5-6 days ────────────────
-  if (!splitType) {
-    if ((experience === 'intermediate' || experience === 'advanced') && finalDays >= 5) {
-      splitType = 'ppl';
-    }
-  }
-
-  // ── Rule 5: If no split decided yet, use standard logic ──────────────────
-  if (!splitType) {
-    splitType = decideSplitType(experience, finalDays);
-  }
+  // Split Logic
+  if (finalDays <= 3) splitType = 'full_body';
+  else if (finalDays === 4) splitType = 'upper_lower';
+  else splitType = 'ppl';
 
   return { finalDays, splitType, adjustments };
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// STEP 6: ADAPTIVE WEEK BUILDER (The Brain)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function buildAdaptiveWeek(splitType, user) {
+  let state = getSafeState(user);
+  const options =
+    splitType === 'ppl'
+      ? ['Push', 'Pull', 'Legs']
+      : splitType === 'upper_lower'
+      ? ['Upper', 'Lower']
+      : ['Full Body'];
+
+  const week = [];
+  
+  for (let i = 0; i < 7; i++) {
+    const { best, score } = pickWorkout(options, state);
+    const readiness = getReadiness(state);
+
+    if (shouldRest(state, score)) {
+      week.push({ dayType: 'Rest', isRest: true, reason: 'Recovering systemic energy...' });
+      state = recover(state);
+      continue;
+    }
+
+    week.push({ 
+      dayType: best, 
+      isRest: false, 
+      reason: getWorkoutReason(best, score, readiness) 
+    });
+
+    // Simulate training stress for future day scoring
+    state = applyWorkout(state, [{
+      id: 'sim',
+      muscleGroup: best,
+      isCompound: true,
+      targetSets: 3
+    }]);
+
+    state = recover(state);
+  }
+
+  return week;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MAIN: generateRoutine
+// ─────────────────────────────────────────────────────────────────────────────
+
+function generateRoutine(user) {
+  const trainingFocus = user.trainingFocus || 'Hypertrophy';
+  const equipment     = user.equipment     || 'Gym';
+  const sessionTime   = Number(user.sessionTime) || 45;
+
+  const { finalDays, splitType, adjustments } = runDecisionEngine(user);
+  const weekSlots = buildAdaptiveWeek(splitType, user);
+
+  const routine = weekSlots.map((slot) => {
+    if (slot.isRest) {
+      return { dayName: 'Rest Day', exercises: [], isRest: true, reason: slot.reason };
+    }
+    const exercises = buildDayExercises(slot.dayType, trainingFocus, equipment, sessionTime);
+    
+    // UX STABILITY: Show stable focus labels externally while logic stays adaptive internally.
+    return { dayName: `${slot.dayType} Focus`, exercises, isRest: false, reason: slot.reason };
+  });
+
+  return {
+    days: routine,
+    splitType,
+    finalDays,
+    adjustments,
+    routineId: Math.random().toString(36).substring(7),
+  };
+}
+
+module.exports = {
+  generateRoutine,
+  // Exporting new engines for server.js to use during logging
+  initState,
+  getSafeState,
+  applyWorkout,
+  recover,
+  getReadiness
+};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // STEP 2: SPLIT LOGIC
@@ -159,8 +181,8 @@ function decideSplitType(experience, days) {
   const exp = experience.toLowerCase();
 
   if (exp === 'beginner') {
-    if (days <= 3)  return 'full_body';
-    if (days <= 5)  return 'upper_lower';
+    if (days <= 3) return 'full_body';
+    if (days <= 5) return 'upper_lower';
     return 'upper_lower'; // 6 days — UL adjusted, NOT PPL for beginners
   }
 
@@ -195,7 +217,7 @@ function buildWeekStructure(splitType, finalDays) {
     // Maximum 3 full-body days — more is excessive
     const count = Math.min(finalDays, 3);
     if (count === 2) sequence = [label, label];
-    else             sequence = [label, label, label];
+    else sequence = [label, label, label];
   } else if (split === 'upper_lower') {
     const pairs = Math.ceil(finalDays / 2);
     sequence = [];
@@ -234,7 +256,7 @@ function insertRestDays(sequence, finalDays) {
   let workoutCount = 0;
 
   for (let i = 0; i < sequence.length; i++) {
-    const cur  = sequence[i];
+    const cur = sequence[i];
     const prev = sequence[i - 1] || null;
 
     // Insert rest if same muscle group back-to-back
@@ -262,7 +284,7 @@ function insertRestDays(sequence, finalDays) {
 function needsRestBetween(a, b) {
   // Legs needs rest if followed by anything that loads spine/legs
   const legsNext = (a === 'Legs' || a === 'Lower' || a === 'Full Body' || a === 'Full Body Heavy');
-  const legsNow  = (b === 'Legs' || b === 'Lower' || b === 'Full Body' || b === 'Full Body Heavy');
+  const legsNow = (b === 'Legs' || b === 'Lower' || b === 'Full Body' || b === 'Full Body Heavy');
   if (legsNext && legsNow) return true;
 
   // Upper + Push or Pull back-to-back needs rest
@@ -324,11 +346,11 @@ function buildReason(slot, index, week) {
 function repRangeFor(isCompound, trainingFocus) {
   const focus = String(trainingFocus || '').toLowerCase();
   if (!isCompound) {
-    if (focus.includes('strength'))  return [8, 12];
+    if (focus.includes('strength')) return [8, 12];
     if (focus.includes('endurance')) return [12, 20];
     return [10, 15];
   }
-  if (focus.includes('strength'))  return [4, 6];
+  if (focus.includes('strength')) return [4, 6];
   if (focus.includes('endurance')) return [12, 15];
   return [6, 10];
 }
@@ -349,13 +371,13 @@ function restGuidanceFor(isCompound, muscle) {
 
 function buildDayExercises(dayType, trainingFocus, equipment, sessionTime) {
   const isCompoundHeavy = dayType.toLowerCase().includes('heavy');
-  const templateSlots   = TEMPLATES[dayType] || TEMPLATES['Full Body'];
+  const templateSlots = TEMPLATES[dayType] || TEMPLATES['Full Body'];
   const maxEx = sessionTime <= 30 ? 4 : sessionTime <= 45 ? 5 : 6;
 
   const equipTag = String(equipment || 'Gym').toLowerCase() === 'home' ? 'home' : 'gym';
   const pool = EXERCISES.filter(e => e.tags.includes(equipTag));
 
-  const picked  = [];
+  const picked = [];
   const usedIds = new Set();
 
   // PASS 1: Fill template slots in order (compound-first by definition of slot order)
@@ -394,16 +416,16 @@ function buildDayExercises(dayType, trainingFocus, equipment, sessionTime) {
 
   // Convert to routine exercise format
   return picked.map(e => {
-    const isCompound   = e.type === 'compound';
-    const repRange     = repRangeFor(isCompound, trainingFocus);
+    const isCompound = e.type === 'compound';
+    const repRange = repRangeFor(isCompound, trainingFocus);
     const restGuidance = restGuidanceFor(isCompound, e.muscle);
     return {
-      id:           e.id,
-      name:         e.name,
-      muscleGroup:  e.muscle,
+      id: e.id,
+      name: e.name,
+      muscleGroup: e.muscle,
       isCompound,
       repRange,
-      targetSets:   3,
+      targetSets: 3,
       targetWeight: 0,
       restGuidance,
     };
@@ -416,8 +438,8 @@ function buildDayExercises(dayType, trainingFocus, equipment, sessionTime) {
 
 function generateRoutine(user) {
   const trainingFocus = user.trainingFocus || 'Hypertrophy';
-  const equipment     = user.equipment     || 'Gym';
-  const sessionTime   = Number(user.sessionTime) || 45;
+  const equipment = user.equipment || 'Gym';
+  const sessionTime = Number(user.sessionTime) || 45;
 
   // Step 1: Decision engine
   const { finalDays, splitType, adjustments } = runDecisionEngine(user);
@@ -429,30 +451,30 @@ function generateRoutine(user) {
   const routine = weekSlots.map((slot, i) => {
     if (slot.isRest) {
       return {
-        dayName:   'Rest Day',
+        dayName: 'Rest Day',
         exercises: [],
-        isRest:    true,
-        reason:    slot.reason,
+        isRest: true,
+        reason: slot.reason,
       };
     }
 
     const exercises = buildDayExercises(slot.dayType, trainingFocus, equipment, sessionTime);
     return {
-      dayName:  `${slot.dayType} Day`,
+      dayName: `${slot.dayType} Day`,
       exercises,
-      isRest:   false,
-      reason:   slot.reason,
+      isRest: false,
+      reason: slot.reason,
     };
   });
 
   // Attach metadata so the app can validate the cache
   return {
-    days:        routine,
+    days: routine,
     splitType,
     finalDays,
     adjustments,  // coach decisions — can be shown to user
-    generatedAt:  new Date().toISOString(),
-    routineId:    `rtn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    generatedAt: new Date().toISOString(),
+    routineId: `rtn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
   };
 }
 

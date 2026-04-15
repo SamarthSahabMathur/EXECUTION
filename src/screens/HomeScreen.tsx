@@ -71,6 +71,7 @@ export default function HomeScreen({ navigation }: any) {
   const [last7Days, setLast7Days] = useState<{ date: string; completed: boolean }[]>([]);
   const [totalStars, setTotalStars] = useState(0);
   const [trophyCount, setTrophyCount] = useState(0);
+  const [readiness, setReadiness] = useState(1); // 0.0 to 1.0
   const [connStatus, setConnStatus] = useState<'checking'|'online'|'offline'>('checking');
 
   // ── Loading state ─────────────────────────────────────────────────────────
@@ -79,6 +80,7 @@ export default function HomeScreen({ navigation }: any) {
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [refreshError, setRefreshError] = useState(false);
+  const [debugInfo, setDebugInfo] = useState<string>('');
 
   // ── Body weight modal ─────────────────────────────────────────────────────
   const [bwModal, setBwModal] = useState(false);
@@ -133,7 +135,11 @@ export default function HomeScreen({ navigation }: any) {
       clearTimeout(fetchTimeout);
       const json = await res.json().catch(() => ({}));
       if (json.needsSetup) { navigation.replace('Setup'); return; }
-      if (!res.ok) { hadData ? setRefreshError(true) : setLoadError(true); return; }
+      if (!res.ok) { 
+        setDebugInfo(`Status: ${res.status} ${res.statusText}`);
+        hadData ? setRefreshError(true) : setLoadError(true); 
+        return; 
+      }
       if (json.success && json.data) {
         setWorkout(json.data);
         setNutrition(json.nutrition);
@@ -146,6 +152,7 @@ export default function HomeScreen({ navigation }: any) {
         setLast7Days(Array.isArray(json.last7Days) ? json.last7Days : []);
         setTotalStars(json.totalStars || 0);
         setTrophyCount(json.trophyCount || 0);
+        setReadiness(json.readiness || 1);
         // Write to local cache — next cold open will feel instant
         AsyncStorage.setItem(CACHE_KEY, JSON.stringify({
           workout: json.data,
@@ -158,14 +165,18 @@ export default function HomeScreen({ navigation }: any) {
           last7Days: json.last7Days || [],
           totalStars: json.totalStars || 0,
           trophyCount: json.trophyCount || 0,
+          readiness: json.readiness || 1,
           weekPlan: json.weekPlan || [],   // ← WeekScreen reads this — zero extra API call
         })).catch(() => { });
+        setDebugInfo('Success');
       } else {
+        setDebugInfo(json.error || 'User needs setup');
         navigation.replace('Setup');
       }
-    } catch {
+    } catch (err: any) {
       // Network failure / timeout (AbortError) — if we have cached data, keep showing it
       clearTimeout(fetchTimeout);
+      setDebugInfo(err.message || 'Unknown network error');
       if (!hadData) setLoadError(true);
       else setRefreshError(true);
     } finally {
@@ -210,6 +221,7 @@ export default function HomeScreen({ navigation }: any) {
             setLast7Days(cached.last7Days || []);
             setTotalStars(cached.totalStars || 0);
             setTrophyCount(cached.trophyCount || 0);
+            setReadiness(cached.readiness || 1);
             // Dismiss spinner — cached data renders the full screen instantly
             // fetchToday() below will silently refresh with fresh server data
             setLoading(false);
@@ -292,12 +304,16 @@ export default function HomeScreen({ navigation }: any) {
         <Text style={{ color: '#666', fontSize: 13, textAlign: 'center', marginBottom: 20, lineHeight: 20 }}>
           Check your connection or wait for the{`\n`}server to wake up (~30 seconds)
         </Text>
-        {/* Quote even on error — app still feels alive */}
-        <View style={{ paddingHorizontal: 40, marginBottom: 24 }}>
-          <Text style={{ color: '#222', fontSize: 12, fontStyle: 'italic', textAlign: 'center', lineHeight: 18 }}>
-            "{dailyQuote}"
-          </Text>
+        {/* Debug Diagnostic — helps us find the bug */}
+        <View style={{ backgroundColor: '#140000', padding: 10, borderRadius: 8, marginTop: 10, borderWidth: 1, borderColor: '#330000' }}>
+           <Text style={{ color: '#FF4444', fontSize: 10, fontFamily: 'monospace', textAlign: 'center' }}>
+             DEBUG: {debugInfo}
+           </Text>
+           <Text style={{ color: '#444', fontSize: 9, textAlign: 'center', marginTop: 4 }}>
+             URL: {API_URL}
+           </Text>
         </View>
+
         <TouchableOpacity style={s.retryBtn} onPress={() => { setLoadError(false); fetchToday(); }}>
           <Text style={{ color: '#000', fontWeight: '800' }}>↺ Try Again</Text>
         </TouchableOpacity>
@@ -390,6 +406,28 @@ export default function HomeScreen({ navigation }: any) {
               ))}
             </View>
           )}
+
+          {/* ── BODY READINESS ── */}
+          <View style={styles.readinessCard}>
+            <View style={styles.readinessRow}>
+              <View>
+                <Text style={styles.readinessLabel}>BODY READINESS</Text>
+                <Text style={styles.readinessValue}>
+                  {Math.round(readiness * 100)}%
+                </Text>
+              </View>
+              <View style={[styles.statusDot, { backgroundColor: readiness > 0.7 ? '#4CAF50' : readiness > 0.4 ? GOLD : '#F44336' }]} />
+            </View>
+            <View style={styles.rBarBg}>
+              <View style={[styles.rBarFill, { width: `${readiness * 100}%`, backgroundColor: readiness > 0.85 ? '#4CAF50' : readiness > 0.65 ? GOLD : readiness > 0.45 ? '#FF9800' : '#F44336' }]} />
+            </View>
+            <Text style={styles.rDesc}>
+              {readiness > 0.85 ? 'Peak · Primed for high intensity' 
+               : readiness > 0.65 ? 'Ready · Standard training intensity' 
+               : readiness > 0.45 ? 'Moderate · Controlled session suggest' 
+               : 'Recover · High fatigue detected'}
+            </Text>
+          </View>
 
           {/* ── TODAY'S WORKOUT CARD ── */}
           <View style={[s.workoutCard, workout?.isRest && s.restCard]}>
@@ -634,6 +672,20 @@ const s = StyleSheet.create({
   },
   modalBtn: { backgroundColor: GOLD, borderRadius: 10, paddingVertical: 14, alignItems: 'center' },
   modalBtnTxt: { color: '#000', fontWeight: '900', fontSize: 15 },
+
+  // Readiness card
+  readinessCard: {
+    backgroundColor: CARD, borderRadius: 16, padding: 16,
+    marginBottom: 12, borderLeftWidth: 3, borderLeftColor: GOLD,
+    borderWidth: 1, borderColor: '#1C1C1C',
+  },
+  readinessRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  readinessLabel: { color: '#888', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  readinessValue: { color: '#FFF', fontSize: 24, fontWeight: '900', marginTop: 2 },
+  rBarBg: { height: 6, backgroundColor: '#1C1C1C', borderRadius: 3, marginVertical: 8 },
+  rBarFill: { height: 6, borderRadius: 3 },
+  rDesc: { color: '#666', fontSize: 11, fontWeight: '500' },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
 
   // Motivational quote
   quoteStrip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: 1, borderColor: '#0D0D0D' },

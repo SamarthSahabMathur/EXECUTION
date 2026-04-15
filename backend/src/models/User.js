@@ -150,6 +150,9 @@ const UserSchema = new mongoose.Schema(
       routineId:   String,
     },
 
+    /** Persistent physiological state (fatigue, weekly volume, etc.) */
+    fatigueState: { type: Object, default: {} },
+
     // Precomputed stats — updated ON SAVE, read on /progress/summary (O(1) vs O(n))
     cachedStats: {
       totalWorkouts:        { type: Number, default: 0 },
