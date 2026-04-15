@@ -175,5 +175,6 @@ module.exports = {
   getSafeState,
   applyWorkout,
   recover,
-  getReadiness
+  getReadiness,
+  smoothRPE
 };

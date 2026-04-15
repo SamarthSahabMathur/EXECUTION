@@ -23,14 +23,15 @@ const cors      = require('cors');
 const mongoose  = require('mongoose');
 
 const User = require('./models/User');
+const { generateRoutine } = require('./workoutEngine');
 const { 
-  generateRoutine, 
   initState, 
   getSafeState, 
   applyWorkout, 
   recover, 
-  getReadiness 
-} = require('./workoutEngine');
+  getReadiness,
+  smoothRPE 
+} = require('./fatigueEngine');
 
 const { maybeAdvanceWeeklyProgression, isoWeekKeyUTC } = require('./weeklyProgression');
 const {
