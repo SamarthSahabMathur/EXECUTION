@@ -37,6 +37,8 @@ const DaySchema = new mongoose.Schema(
   {
     dayName:   { type: String, required: true },
     exercises: { type: [ExerciseSchema], default: [] },
+    isRest:    { type: Boolean, default: false },
+    reason:    { type: String, default: '' },
   },
   { _id: false }
 );
@@ -138,6 +140,15 @@ const UserSchema = new mongoose.Schema(
     // Rewards
     trophies:   { type: [TrophySchema], default: [] },
     totalStars: { type: Number, default: 0 },
+
+    // Smart Coach Metadata
+    routineMeta: {
+      splitType:   String,
+      finalDays:   Number,
+      adjustments: [String],
+      generatedAt: Date,
+      routineId:   String,
+    },
 
     // Precomputed stats — updated ON SAVE, read on /progress/summary (O(1) vs O(n))
     cachedStats: {

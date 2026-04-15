@@ -378,29 +378,51 @@ export default function HomeScreen({ navigation }: any) {
           )}
 
           {/* ── TODAY'S WORKOUT CARD ── */}
-          <View style={s.workoutCard}>
-            <Text style={s.workoutTitle}>{workout.dayName}</Text>
-            <Text style={s.workoutSub}>{workout.exercises?.length || 0} exercises</Text>
-
-            <View style={s.exList}>
-              {(workout.exercises || []).map((ex: any, i: number) => (
-                <View key={ex.id || i} style={s.exRow}>
-                  <View style={[s.typeDot, ex.isCompound ? s.compound : s.isolation]} />
-                  <Text style={s.exName}>{ex.name}</Text>
-                  <Text style={s.exMeta}>{ex.repRange?.[0]}–{ex.repRange?.[1]} reps</Text>
+          <View style={[s.workoutCard, workout.isRest && s.restCard]}>
+            {workout.isRest ? (
+              // ── REST DAY VIEW ──
+              <View style={s.restContent}>
+                <View style={s.restHeader}>
+                  <Text style={s.restTitle}>Rest & Recovery</Text>
+                  <Text style={{ fontSize: 28 }}>😴</Text>
                 </View>
-              ))}
-            </View>
+                <Text style={s.restReason}>{workout.reason || 'Enjoy your recovery day — your muscles grow while you rest.'}</Text>
+                
+                <View style={s.restPlanning}>
+                  <Text style={s.restPlanningTxt}>Next up: {last7Days?.[0] ? 'Actionable session' : 'Check Week tab for full schedule'}</Text>
+                </View>
 
-            <TouchableOpacity
-              style={[s.startBtn, completedToday && s.startBtnDone]}
-              onPress={() => navigation.navigate('Workout', { workout })}
-              activeOpacity={0.8}
-            >
-              <Text style={s.startTxt}>
-                {completedToday ? '▶ DO IT AGAIN' : '⚡ START WORKOUT'}
-              </Text>
-            </TouchableOpacity>
+                <View style={[s.startBtn, { backgroundColor: '#1A1A1A', borderColor: '#222', borderWidth: 1 }]}>
+                  <Text style={[s.startTxt, { color: '#444' }]}>ENJOY YOUR REST</Text>
+                </View>
+              </View>
+            ) : (
+              // ── WORKOUT DAY VIEW ──
+              <>
+                <Text style={s.workoutTitle}>{workout.dayName}</Text>
+                <Text style={s.workoutSub}>{workout.exercises?.length || 0} exercises</Text>
+
+                <View style={s.exList}>
+                  {(workout.exercises || []).map((ex: any, i: number) => (
+                    <View key={ex.id || i} style={s.exRow}>
+                      <View style={[s.typeDot, ex.isCompound ? s.compound : s.isolation]} />
+                      <Text style={s.exName}>{ex.name}</Text>
+                      <Text style={s.exMeta}>{ex.repRange?.[0]}–{ex.repRange?.[1]} reps</Text>
+                    </View>
+                  ))}
+                </View>
+
+                <TouchableOpacity
+                  style={[s.startBtn, completedToday && s.startBtnDone]}
+                  onPress={() => navigation.navigate('Workout', { workout })}
+                  activeOpacity={0.8}
+                >
+                  <Text style={s.startTxt}>
+                    {completedToday ? '▶ DO IT AGAIN' : '⚡ START WORKOUT'}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            )}
           </View>
 
           {/* ── NUTRITION CARD ── */}
@@ -541,6 +563,16 @@ const s = StyleSheet.create({
   isolation: { backgroundColor: '#444' },
   exName: { color: '#DDD', fontSize: 14, flex: 1 },
   exMeta: { color: '#555', fontSize: 12 },
+
+  // Rest day card additions
+  restCard: { backgroundColor: '#0A0A0A', borderStyle: 'dashed', borderColor: '#222' },
+  restContent: { gap: 12 },
+  restHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  restTitle: { color: '#FFF', fontSize: 22, fontWeight: '900' },
+  restReason: { color: '#666', fontSize: 14, fontStyle: 'italic', lineHeight: 22 },
+  restPlanning: { backgroundColor: '#111', borderRadius: 10, padding: 12, marginTop: 8 },
+  restPlanningTxt: { color: GOLD, fontSize: 11, fontWeight: '700', letterSpacing: 0.5, textAlign: 'center' },
+
   startBtn: {
     backgroundColor: GOLD, borderRadius: 12, paddingVertical: 15,
     alignItems: 'center',

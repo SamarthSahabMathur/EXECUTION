@@ -462,6 +462,13 @@ api.post('/user/setup', async (req, res) => {
       ...body,
       profileComplete:           true,
       routine,
+      routineMeta: {
+        splitType:   engineResult.splitType,
+        finalDays:   engineResult.finalDays,
+        adjustments: engineResult.adjustments || [],
+        generatedAt: engineResult.generatedAt,
+        routineId:   engineResult.routineId,
+      },
       targetCalories,
       currentDayIndex:           0,
       streak:                    0,
@@ -556,6 +563,8 @@ api.get('/workout/today', async (req, res) => {
         : null,
       totalStars:  user.totalStars || 0,
       trophyCount: (user.trophies || []).length,
+      // Pass routineId for cache validation
+      routineId:   user.routineMeta?.routineId || '',
       weekPlan:    buildWeekPlan(user),
     });
   } catch (e) {

@@ -452,6 +452,7 @@ function generateRoutine(user) {
     finalDays,
     adjustments,  // coach decisions — can be shown to user
     generatedAt:  new Date().toISOString(),
+    routineId:    `rtn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
   };
 }
 

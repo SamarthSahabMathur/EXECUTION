@@ -93,7 +93,17 @@ export default function WeekScreen({ navigation }: any) {
           const todayIdx = cached.weekPlan.findIndex((d: DayPlan) => d.isToday);
           if (todayIdx >= 0) setExpandedDays(new Set([todayIdx]));
           setLoading(false);
-          return; // cache hit ✅
+          
+          // Background Validation: Silent check if routineId changed
+          const res = await fetch(`${API_URL}/workout/today`);
+          const json = await res.json();
+          if (json.success && json.routineId && json.routineId !== cached.routineId) {
+            setWeekPlan(json.weekPlan);
+            setTodayWorkout(json.data);
+            // Re-sync cache with new routine
+            saveToCache(json);
+          }
+          return; // cache hit (rendered instantly) ✅
         }
       }
     } catch { /* corrupt cache — fall through to API */ }
@@ -108,24 +118,28 @@ export default function WeekScreen({ navigation }: any) {
         setTodayWorkout(json.data);
         const todayIdx = json.weekPlan.findIndex((d: DayPlan) => d.isToday);
         if (todayIdx >= 0) setExpandedDays(new Set([todayIdx]));
-        // Write to cache so next open is instant
-        AsyncStorage.setItem(CACHE_KEY, JSON.stringify({
-          workout:    json.data,
-          weekPlan:   json.weekPlan,
-          nutrition:  json.nutrition,
-          streak:     json.streak      || 0,
-          bestStreak: json.bestStreak  || 0,
-          completedToday: json.completedToday || false,
-          weeklyRate: json.weeklyCompletionRate || 0,
-          last7Days:  json.last7Days   || [],
-          totalStars: json.totalStars  || 0,
-          trophyCount: json.trophyCount || 0,
-          lastSessionWins: json.lastSessionHighlights || [],
-        })).catch(() => {});
+        saveToCache(json);
       }
     } catch { /* network error — empty state is shown */ }
 
     setLoading(false);
+  };
+
+  const saveToCache = (json: any) => {
+    AsyncStorage.setItem(CACHE_KEY, JSON.stringify({
+      workout:    json.data,
+      weekPlan:   json.weekPlan,
+      routineId:  json.routineId,
+      nutrition:  json.nutrition,
+      streak:     json.streak      || 0,
+      bestStreak: json.bestStreak  || 0,
+      completedToday: json.completedToday || false,
+      weeklyRate: json.weeklyCompletionRate || 0,
+      last7Days:  json.last7Days   || [],
+      totalStars: json.totalStars  || 0,
+      trophyCount: json.trophyCount || 0,
+      lastSessionWins: json.lastSessionHighlights || [],
+    })).catch(() => {});
   };
 
   // Refresh week plan each time the tab is focused (background refresh)
