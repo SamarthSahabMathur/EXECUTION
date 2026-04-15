@@ -39,9 +39,10 @@ function resolveApiUrl(): string {
     return ensureApiSuffix(PROD_API_BASE);
   }
 
-  // 🌐 3. Web (local)
+  // 🌐 3. Web
   if (Platform.OS === 'web') {
-    return 'http://localhost:5000/api';
+    // If we're on web, prioritize Render for testing unless a local env is specified
+    return fromEnv ? ensureApiSuffix(normalizeApiUrl(fromEnv)) : ensureApiSuffix(PROD_API_BASE);
   }
 
   // 🤖 4. Android (local dev)

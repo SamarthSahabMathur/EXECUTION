@@ -81,8 +81,10 @@ export default function WeekScreen({ navigation }: any) {
   const todayIndex = weekPlan?.findIndex(d => d.isToday) ?? -1;
 
   const loadData = async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
+
     // ── Step 1: Try AsyncStorage cache written by HomeScreen ─────────────────
-    // This is the happy path — zero API calls, instant render
     try {
       const raw = await AsyncStorage.getItem(CACHE_KEY);
       if (raw) {
@@ -95,23 +97,24 @@ export default function WeekScreen({ navigation }: any) {
           setLoading(false);
           
           // Background Validation: Silent check if routineId changed
-          const res = await fetch(`${API_URL}/workout/today`);
-          const json = await res.json();
-          if (json.success && json.routineId && json.routineId !== cached.routineId) {
-            setWeekPlan(json.weekPlan);
-            setTodayWorkout(json.data);
-            // Re-sync cache with new routine
-            saveToCache(json);
-          }
-          return; // cache hit (rendered instantly) ✅
+          try {
+            const res = await fetch(`${API_URL}/workout/today`, { signal: controller.signal });
+            const json = await res.json();
+            if (json.success && json.routineId && json.routineId !== cached.routineId) {
+              setWeekPlan(json.weekPlan);
+              setTodayWorkout(json.data);
+              saveToCache(json);
+            }
+          } catch { /* background check failed — keep using cache */ }
+          clearTimeout(timeout);
+          return;
         }
       }
     } catch { /* corrupt cache — fall through to API */ }
 
     // ── Step 2: Cache miss fallback — fetch /workout/today directly ──────────
-    // Handles the case where user opens Week tab before Home tab
     try {
-      const res  = await fetch(`${API_URL}/workout/today`);
+      const res  = await fetch(`${API_URL}/workout/today`, { signal: controller.signal });
       const json = await res.json().catch(() => ({}));
       if (json.success && Array.isArray(json.weekPlan)) {
         setWeekPlan(json.weekPlan);
@@ -122,6 +125,7 @@ export default function WeekScreen({ navigation }: any) {
       }
     } catch { /* network error — empty state is shown */ }
 
+    clearTimeout(timeout);
     setLoading(false);
   };
 

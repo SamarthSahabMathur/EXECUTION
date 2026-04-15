@@ -71,6 +71,7 @@ export default function HomeScreen({ navigation }: any) {
   const [last7Days, setLast7Days] = useState<{ date: string; completed: boolean }[]>([]);
   const [totalStars, setTotalStars] = useState(0);
   const [trophyCount, setTrophyCount] = useState(0);
+  const [connStatus, setConnStatus] = useState<'checking'|'online'|'offline'>('checking');
 
   // ── Loading state ─────────────────────────────────────────────────────────
   const [loading, setLoading] = useState(true);
@@ -118,7 +119,7 @@ export default function HomeScreen({ navigation }: any) {
     let slowTimer: any = null;
     // AbortController gives mobile fetch() a hard timeout (no built-in timeout on Android/iOS)
     const controller = new AbortController();
-    const fetchTimeout = setTimeout(() => controller.abort(), 25000); // 25s max
+    const fetchTimeout = setTimeout(() => controller.abort(), 60000); // 60s max (good for Render cold starts)
     try {
       setRefreshError(false);
       setLoadError(false);
@@ -174,14 +175,24 @@ export default function HomeScreen({ navigation }: any) {
     }
   };
 
+  const checkConnectivity = async () => {
+    try {
+      const res = await fetch(`${API_URL}/health`);
+      const json = await res.json();
+      if (json.ok) setConnStatus('online');
+      else setConnStatus('offline');
+    } catch {
+      setConnStatus('offline');
+    }
+  };
 
   // ── On mount: load cache FIRST, then fetch fresh data ───────────────────────
   // This eliminates the race condition where useFocusEffect fired fetchToday()
   // before AsyncStorage finished reading, causing loading=true to override cache.
   useEffect(() => {
-    // Ping server to pre-warm Render (fire and forget)
-    fetch(`${API_URL}/health`).catch(() => { });
-
+    // Ping server to pre-warm Render & update status dot
+    checkConnectivity();
+    
     (async () => {
       // Step 1: Read cache synchronously — show screen instantly if data exists
       try {
@@ -321,7 +332,10 @@ export default function HomeScreen({ navigation }: any) {
             <Text style={s.subhead}>Training Intelligence</Text>
           </View>
           <View style={s.headerRight}>
-            <Text style={s.starBadge}>⭐ {totalStars}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+              <View style={[s.connDot, { backgroundColor: connStatus === 'online' ? '#2ECC71' : connStatus === 'offline' ? '#FF6B35' : '#444' }]} />
+              <Text style={s.starBadge}>⭐ {totalStars}</Text>
+            </View>
             {trophyCount > 0 && <Text style={s.trophyBadge}>🏆 {trophyCount}</Text>}
           </View>
         </View>
@@ -351,7 +365,7 @@ export default function HomeScreen({ navigation }: any) {
               <Text style={s.weekPct}>{weeklyRate}%</Text>
               <Text style={s.weekLabel}>This week</Text>
               <View style={s.dotRow}>
-                {last7Days.map((d) => (
+                {(last7Days || []).map((d) => (
                   <View key={d.date} style={[s.dot, d.completed ? s.dotOn : s.dotOff]} />
                 ))}
               </View>
@@ -378,8 +392,8 @@ export default function HomeScreen({ navigation }: any) {
           )}
 
           {/* ── TODAY'S WORKOUT CARD ── */}
-          <View style={[s.workoutCard, workout.isRest && s.restCard]}>
-            {workout.isRest ? (
+          <View style={[s.workoutCard, workout?.isRest && s.restCard]}>
+            {workout?.isRest ? (
               // ── REST DAY VIEW ──
               <View style={s.restContent}>
                 <View style={s.restHeader}>
@@ -510,7 +524,8 @@ const s = StyleSheet.create({
   },
   brand: { color: GOLD, fontSize: 22, fontWeight: '900', letterSpacing: 3 },
   subhead: { color: '#444', fontSize: 11, marginTop: 2 },
-  headerRight: { alignItems: 'flex-end', gap: 4 },
+  headerRight: { alignItems: 'flex-end', gap: 2 },
+  connDot: { width: 6, height: 6, borderRadius: 3 },
   starBadge: { color: GOLD, fontWeight: '800', fontSize: 14 },
   trophyBadge: { color: '#FFD700', fontWeight: '700', fontSize: 13 },
 

@@ -441,7 +441,19 @@ async function getSingletonUserLean() {
 // ──────────────────────────────────────────────────────────────────────────────
 
 const app = express();
-app.use(cors());
+// 🔥 Robust CORS for Web Testing
+app.use(cors({
+  origin: function(origin, callback) {
+    if (!origin || origin.includes('localhost') || origin.includes('127.0.0.1')) {
+      callback(null, true);
+    } else {
+      callback(null, true); 
+    }
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+}));
 app.use(express.json());
 
 const api = express.Router();
@@ -900,13 +912,37 @@ api.patch('/user/profile', async (req, res) => {
     const allowed = ['name','weight','targetWeight','height','age','gender',
                      'goal','experienceLevel','daysPerWeek','equipment',
                      'trainingFocus','activityLevel'];
+    
+    // Track if we need to re-generate the routine
+    const coreFields = ['goal', 'experienceLevel', 'daysPerWeek', 'trainingFocus'];
+    let needsNewRoutine = false;
+    
     for (const key of allowed) {
-      if (req.body[key] !== undefined) user[key] = req.body[key];
+      if (req.body[key] !== undefined) {
+        if (coreFields.includes(key) && String(user[key]) !== String(req.body[key])) {
+          needsNewRoutine = true;
+        }
+        user[key] = req.body[key];
+      }
     }
 
     // Recalculate calories + protein target whenever nutrition-relevant fields change
     user.targetCalories = calculateTargetCalories(user);
     resetNutritionIfNewDay(user);
+
+    // 🏆 INTELLIGENCE: Auto-regenerate plan if core parameters changed
+    if (needsNewRoutine) {
+      const engineResult = generateRoutine(user);
+      user.routine     = engineResult.days;
+      user.routineMeta = {
+        splitType:   engineResult.splitType,
+        finalDays:   engineResult.finalDays,
+        adjustments: engineResult.adjustments || [],
+        generatedAt: engineResult.generatedAt,
+        routineId:   engineResult.routineId,
+      };
+      user.currentDayIndex = 0; // Start the new plan from Day 1
+    }
 
     await user.save();
 
