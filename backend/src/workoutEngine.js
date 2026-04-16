@@ -43,8 +43,8 @@ const EXERCISES = [
   { id: 'lat_pulldown', name: 'Lat Pulldown', muscle: 'back', movement: 'vertical_pull', type: 'compound', secondaryMuscles: { biceps: 0.6 }, tags: ['gym', 'cable'] },
   { id: 'pullup', name: 'Pull-Up', muscle: 'back', movement: 'vertical_pull', type: 'compound', secondaryMuscles: { biceps: 0.6 }, tags: ['home', 'gym', 'bodyweight'] },
   { id: 'seated_row', name: 'Seated Cable Row', muscle: 'back', movement: 'horizontal_pull', type: 'compound', secondaryMuscles: { biceps: 0.5 }, tags: ['gym', 'cable'] },
-  { id: 'face_pull', name: 'Face Pull', muscle: 'shoulders', movement: 'rear_delt', type: 'isolation', tags: ['gym', 'cable'] },
-  { id: 'rear_delt', name: 'Rear Delt Fly', muscle: 'shoulders', movement: 'rear_delt', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  { id: 'face_pull', name: 'Face Pull', muscle: 'back', movement: 'rear_delt', type: 'isolation', tags: ['gym', 'cable'] },
+  { id: 'rear_delt', name: 'Rear Delt Fly', muscle: 'back', movement: 'rear_delt', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
   { id: 'curl', name: 'DB Bicep Curl', muscle: 'biceps', movement: 'bicep_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
   { id: 'hammer_curl', name: 'Hammer Curl', muscle: 'biceps', movement: 'bicep_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
 

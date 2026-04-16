@@ -245,9 +245,9 @@ export default function WeekScreen({ navigation }: any) {
               </View>
               <Text style={s.dayName}>{item.dayName}</Text>
 
-              {/* Muscle Priority Badges (Max 2 for clarity) */}
+              {/* Muscle Priority Badges (Max 4 for clarity) */}
               <View style={s.badgeRow}>
-                {item.muscleGroups.slice(0, 2).map(m => (
+                {item.muscleGroups.slice(0, 4).map(m => (
                   <View key={m} style={s.muscleBadge}>
                     <Text style={s.muscleBadgeTxt}>{m.toUpperCase()}</Text>
                   </View>

@@ -117,17 +117,33 @@ function calculateLambda(state, baseLevel = 'beginner') {
  * Orthogonal Chain Memory (Pattern Defense)
  * Prevents multi-day overlap chains independently of raw fatigue.
  */
-function getChainPenalty(dayType, usageHistory) {
+/**
+ * Orthogonal Chain Memory (Pattern Defense)
+ * Prevents multi-day overlap chains independently of raw fatigue.
+ */
+function getChainPenalty(dayType, currentState) {
     if (dayType === 'Rest') return 0;
-    const interferenceMap = INTERFERENCE_MATRIX[dayType.toLowerCase()] || {};
+    const { DAY_MUSCLES } = require('./constants/muscles');
+    const history = currentState.usageHistory || {};
     let penalty = 0;
 
-    // Check last 3 days of usage
-    for (const m in interferenceMap) {
-        const history = usageHistory[m] || [];
-        const occurrences = history.filter(h => h < 3).length; // Used in last 3 days
-        if (occurrences >= 2) penalty += (interferenceMap[m] * 25);
+    const primaryMuscles = DAY_MUSCLES[dayType.toLowerCase()] || [];
+    const interferenceMap = INTERFERENCE_MATRIX[dayType.toLowerCase()] || {};
+
+    // 1. Strict Primary Collision (Yesterday check)
+    primaryMuscles.forEach(m => {
+        const mHist = history[m] || [];
+        if (mHist[0] === 1) penalty += 150; // Massively penalize if hit yesterday
+        if (mHist.slice(0, 3).filter(h => h === 1).length >= 2) penalty += 200; // Block 3-peats
+    });
+
+    // 2. Secondary Overlap Density
+    for (const sm in interferenceMap) {
+        const smHist = history[sm] || [];
+        const recentUsage = smHist.slice(0, 3).filter(h => h === 1).length;
+        if (recentUsage >= 2) penalty += (interferenceMap[sm] * 60); // Scaled penalty
     }
+
     return penalty;
 }
 
@@ -184,9 +200,9 @@ function buildAdaptiveWeek(user, fatigueState) {
 
       if (!mustRest) {
           allowedTypes.forEach(type => {
-              // 1. Scoring Today
+               // 1. Scoring Today
               const scoreToday = scoreDayType(type, currentState);
-              const chainPenalty = getChainPenalty(type, currentState.usageHistory || {});
+              const chainPenalty = getChainPenalty(type, currentState);
               
               // 2. Predictive Lookahead (MPC Lite)
               const stateAfterToday = simulateWorkout(currentState, type, 1.0);
@@ -198,6 +214,9 @@ function buildAdaptiveWeek(user, fatigueState) {
               if (maxDays >= 5) combinedScore += 30.0; // Higher frequency commitment
               if (consecutiveRest > 0) combinedScore += 25.0; // Strong Anti-clumping
 
+              // MID-WEEK PACING: Prefer a break if worked 2+ days early in week
+              if (i < 4 && consecutiveWork >= 2) combinedScore -= 40.0;
+
               if (combinedScore > bestScore) {
                   bestScore = combinedScore;
                   bestDay = type;
@@ -206,7 +225,10 @@ function buildAdaptiveWeek(user, fatigueState) {
       }
 
       const restScore = (currentState.systemicFatigue || 0) * 12; // Higher rest priority to balance starvation
-      if (bestDay !== 'Rest' && bestScore < restScore && !forceWork && workoutsNeeded < daysLeft) {
+      
+      // PACING: Increase rest priority midweek if pushing hard
+      const paceFactor = (i < 4 && consecutiveWork >= 2) ? 1.5 : 1.0;
+      if (bestDay !== 'Rest' && bestScore < (restScore * paceFactor) && !forceWork && workoutsNeeded < daysLeft) {
           bestDay = 'Rest';
       }
       
