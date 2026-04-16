@@ -121,6 +121,13 @@ function getChainPenalty(dayType, currentState) {
 }
 
 function buildAdaptiveWeek(user, fatigueState, template) {
+  // SAFETY FALLBACK (Phase 17 Emergency Fix)
+  if (!template || !template.schedule) {
+    const { findBestTemplate } = require('./constants/templates');
+    template = findBestTemplate(user.daysPerWeek, user.goal, user.experienceLevel);
+    console.warn(`[SCHEDULER] buildAdaptiveWeek called without valid template. Falling back to ID: ${template.id}`);
+  }
+
   const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   const maxDays = Number(user.daysPerWeek) || 3;
   const skeleton = template.schedule; // The Skeletal Blueprint

@@ -303,6 +303,7 @@ const pushSimulator = () => {
         goal: 'hypertrophy', 
         trainingFocus: 'Hypertrophy', 
         experienceLevel: 'Intermediate',
+        daysPerWeek: 5,
         workoutLogs: [],
         exerciseHistory: {},
     };
@@ -321,10 +322,13 @@ const pushSimulator = () => {
         });
     }
     
+    const { findBestTemplate } = require('./constants/templates');
+    const bestTemplate = findBestTemplate(userProperties.daysPerWeek, userProperties.goal, userProperties.experienceLevel);
+    
     const user = { 
         ...userProperties, 
         fatigueState, 
-        routine: buildAdaptiveWeek(userProperties, fatigueState).days 
+        routine: buildAdaptiveWeek(userProperties, fatigueState, bestTemplate).days 
     };
     
     // Trigger Push Phase

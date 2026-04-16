@@ -206,5 +206,3 @@ function findBestTemplate(daysCount, goal, level) {
 }
 
 module.exports = { TEMPLATES, findBestTemplate };
-
-module.exports = { TEMPLATES, findBestTemplate };
