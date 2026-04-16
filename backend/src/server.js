@@ -1325,22 +1325,38 @@ api.get('/progress/summary', async (req, res) => {
       || uniqueWorkoutDays(logs).size;
     const totalVolumeTons = user.cachedStats?.totalVolumeTons || 0;
 
-    // --- Bounded Adaptive Control System (MPC-Lite) ---
-    // Layer 1: Repair corrupted metrics before estimation
-    const corruptionRepaired = repairAthleteState(user);
-    
-    // Layer 2: Estimate State (Estimator)
-    const analytics = generateAthleteAnalytics(user.toObject());
-    
-    // Layer 1.5: Handle Quarantine Recovery (Session counting)
-    handleQuarantineRecovery(user, analytics);
+    // --- Intelligence Guard (Failsafe) ---
+    let analytics = { ok: false, degraded: true, score: 90 };
+    let controlResult = { action: 'HOLD', reason: 'Intelligence engine recalibrating.' };
 
-    // Layer 3: Resolve Control Action (Controller)
-    const controlResult = resolveAction(analytics, user.fatigueState || {}, logs);
+    try {
+        // Layer 1: Repair corrupted metrics before estimation
+        const corruptionRepaired = repairAthleteState(user);
+        
+        // Layer 2: Estimate State (Estimator)
+        analytics = generateAthleteAnalytics(user.toObject());
+        
+        // Layer 1.5: Handle Quarantine Recovery
+        handleQuarantineRecovery(user, analytics);
 
-    // PERSISTENCE: Save if state shifted (Repair or Recovery)
-    if (corruptionRepaired || user.isModified('fatigueState')) {
-        await user.save();
+        // Layer 3: Resolve Control Action (Controller)
+        controlResult = resolveAction(analytics, user.fatigueState || {}, logs);
+
+        // PERSISTENCE: Save if state shifted
+        if (corruptionRepaired || user.isModified('fatigueState')) {
+            await user.save();
+        }
+    } catch (intelErr) {
+        console.error(`[CRITICAL] Intelligence Guard Triggered:`, intelErr);
+        // Fallback to basic state to prevent 500 crash
+        analytics = { 
+            ok: false, 
+            degraded: true, 
+            score: 75,
+            stability: { category: 'RECALIBRATING', duration: 0 },
+            data: { readinessHistory: [], effectiveness: { direction: 'CORRECT', magnitude: 'WEAK' } }
+        };
+        controlResult = { action: 'RECALIBRATE', reason: 'Failsafe: System recalibrating after recovery event.' };
     }
 
     res.json({
@@ -1356,9 +1372,10 @@ api.get('/progress/summary', async (req, res) => {
       trophyCount:         (user.trophies || []).length,
       analytics: {
           ...analytics,
-          recommendation: controlResult // The "Actuator" output
+          recommendation: controlResult
       }
     });
+
 
 
 
