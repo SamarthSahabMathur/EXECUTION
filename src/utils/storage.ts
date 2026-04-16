@@ -12,6 +12,7 @@ export interface ExerciseInfo {
   name: string;
   category: string;
   muscle: string;
+  restTime?: number;
 }
 
 export const EXERCISES: ExerciseInfo[] = [
@@ -90,29 +91,44 @@ export const EXERCISES: ExerciseInfo[] = [
 /**
  * ── DATA TYPES ──
  */
-export interface Set {
+export interface WorkoutSet {
   id: string;
   weight: number;
   reps: number;
   completed: boolean;
+  type: 'N' | 'W' | 'D' | 'F'; // N=Normal, W=Warmup, D=Drop, F=Failure
 }
 
 export interface Exercise {
   id: string; // Cannonical ID
   name: string; // Display name
-  sets: Set[];
+  sets: WorkoutSet[];
+  restTime: number; // in seconds
+  notes?: string;
 }
 
 export interface WorkoutDay {
   id: string; // session ID
+  name: string; // session name (e.g. "Push Day")
   date: number; // epoch ms
   exercises: Exercise[];
+  startTime?: number | null; // tracking duration
+  endTime?: number | null;
+  fatigue?: number; // 1-10 scale
+  notes?: string;
 }
 
 export interface PB {
   weight: number;
   reps: number;
   date: number; // epoch ms
+  estimated1RM?: number;
+}
+
+export interface Routine {
+  id: string;
+  name: string;
+  plannedExercises: string[]; // array of canonical exercise names
 }
 
 export interface AppState {
@@ -120,10 +136,13 @@ export interface AppState {
   exerciseDbVersion: number;
   currentDay: WorkoutDay;
   history: WorkoutDay[];
+  routines: Routine[];
+  customExercises: ExerciseInfo[];
   personalBests: { 
     [exerciseId: string]: { 
       bestWeight?: PB; 
       bestVolume?: PB; 
+      bestWeightPerRepRange: { [reps: number]: PB };
     } 
   };
 }
@@ -133,6 +152,12 @@ export interface AppState {
  */
 export const volume = (w: number, r: number) => 
   Math.round((Number(w) * Number(r)) * 1000) / 1000;
+
+export const oneRepMax = (w: number, r: number) => {
+  if (r === 1) return w;
+  // Brzycki Formula
+  return Math.round(w / (1.0278 - (0.0278 * r)));
+};
 
 export const normalizeName = (name: string) => name.toLowerCase().trim();
 
@@ -159,32 +184,87 @@ export const resolveId = (name: string) => {
 };
 
 /**
- * ── MIGRATION (V1 -> V2) ──
- * Pure, idempotent transformation.
+ * ── MIGRATION (V2 -> V3) ──
  */
-export const migrateStateV2 = (oldState: any): AppState => {
+export const migrateStateV3 = (oldState: any): AppState => {
+  if (oldState.version >= 3) return oldState;
+
+  const next: AppState = {
+    ...oldState,
+    version: 3,
+    personalBests: {}
+  };
+
+  // Ensure arrays exist
+  next.routines = oldState.routines || [];
+  next.customExercises = oldState.customExercises || [];
+  next.history = oldState.history || [];
+
+  // Migrate PBs to new structure
+  Object.entries(oldState.personalBests || {}).forEach(([exId, val]: [string, any]) => {
+    // Legacy structure might have bestWeight/bestVolume but no bestWeightPerRepRange
+    const bestWeight = val.bestWeight ? { 
+      ...val.bestWeight, 
+      estimated1RM: val.bestWeight.estimated1RM || oneRepMax(val.bestWeight.weight, val.bestWeight.reps)
+    } : undefined;
+
+    const bestVolume = val.bestVolume ? { 
+      ...val.bestVolume, 
+      estimated1RM: val.bestVolume.estimated1RM || oneRepMax(val.bestVolume.weight, val.bestVolume.reps)
+    } : undefined;
+
+    const bestWeightPerRepRange: { [reps: number]: PB } = {};
+    if (bestWeight) {
+      bestWeightPerRepRange[bestWeight.reps] = bestWeight;
+    }
+
+    next.personalBests[exId] = {
+      bestWeight,
+      bestVolume,
+      bestWeightPerRepRange
+    };
+  });
+
+  return next;
+};
+
+/**
+ * ── MIGRATION (V1 -> V2) ──
+ */
+export const migrateStateV2 = (oldState: any): any => {
   if (oldState.version >= 2) return oldState;
 
   const next: AppState = {
     version: 2,
     exerciseDbVersion: 1,
+    routines: oldState.routines || [],
+    customExercises: oldState.customExercises || [],
     currentDay: {
       id: Math.random().toString(36).substr(2, 9),
+      name: oldState.currentDay?.name || 'Workout Session',
       date: typeof oldState.currentDay?.date === 'string' ? new Date(oldState.currentDay.date).getTime() : Date.now(),
+      startTime: oldState.currentDay?.startTime || null,
       exercises: (oldState.currentDay?.exercises || []).map((ex: any) => ({
         ...ex,
-        id: resolveId(ex.name)
+        id: resolveId(ex.name),
+        restTime: ex.restTime || 60,
+        sets: (ex.sets || []).map((s: any) => ({ ...s, type: s.type || 'N' }))
       }))
     },
     history: (oldState.history || []).map((day: any) => ({
-      id: Math.random().toString(36).substr(2, 9),
-      date: typeof day.date === 'string' ? new Date(day.date).getTime() : Date.now(),
+      ...day,
+      id: day.id || Math.random().toString(36).substr(2, 9),
+      name: day.name || 'Workout Session',
+      date: typeof day.date === 'string' ? new Date(day.date).getTime() : (day.date || Date.now()),
+      startTime: day.startTime || null,
       exercises: (day.exercises || []).map((ex: any) => ({
         ...ex,
-        id: resolveId(ex.name)
+        id: resolveId(ex.name),
+        restTime: ex.restTime || 60,
+        sets: (ex.sets || []).map((s: any) => ({ ...s, type: s.type || 'N' }))
       }))
     })),
-    personalBests: {}
+    personalBests: oldState.personalBests || {}
   };
 
   // Convert old PersonalBests (keyed by name) to new (keyed by ID, with weight/volume split)
@@ -194,8 +274,11 @@ export const migrateStateV2 = (oldState: any): AppState => {
     
     // In legacy, we just had one PB. We'll populate both bestWeight and bestVolume from it as a baseline.
     next.personalBests[id] = {
-      bestWeight: { weight: val.weight, reps: val.reps, date },
-      bestVolume: { weight: val.weight, reps: val.reps, date }
+      bestWeight: { weight: val.weight, reps: val.reps, date, estimated1RM: oneRepMax(val.weight, val.reps) },
+      bestVolume: { weight: val.weight, reps: val.reps, date, estimated1RM: oneRepMax(val.weight, val.reps) },
+      bestWeightPerRepRange: {
+        [val.reps]: { weight: val.weight, reps: val.reps, date, estimated1RM: oneRepMax(val.weight, val.reps) }
+      }
     };
   });
 
@@ -246,20 +329,65 @@ export const loadAppState = async (): Promise<AppState | null> => {
     }
 
     // Normal path
-    if (baseState.version < 2) {
-      // One-time normal migration
-      await AsyncStorage.setItem(MIGRATION_KEY, 'STARTED');
-      const next = migrateStateV2(baseState);
-      await AsyncStorage.setItem(TMP_STORAGE_KEY, JSON.stringify(next));
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      await AsyncStorage.removeItem(TMP_STORAGE_KEY);
-      await AsyncStorage.setItem(MIGRATION_KEY, 'DONE');
-      return next;
+    let activeState = baseState;
+    if (activeState.version < 2) {
+      activeState = migrateStateV2(activeState);
+    }
+    if (activeState.version < 3) {
+      activeState = migrateStateV3(activeState);
+      // Persist the migration
+      saveAppState(activeState);
     }
 
-    return baseState;
+    // Defensive Hydration Patch
+    if (!activeState.routines) activeState.routines = [];
+    if (!activeState.customExercises) activeState.customExercises = [];
+    if (!activeState.personalBests) activeState.personalBests = {};
+
+    return activeState;
   } catch (e) {
     console.error('Failed to load storage', e);
     return null;
+  }
+};
+
+/**
+ * ── 8. CLOUD SYNC ENGINE ──
+ */
+const DEVICE_ID_KEY = '@GymNtbk:DeviceId';
+// Priority: Expo Public Env (Render) > Local Fallback
+export const API_URL = process.env.EXPO_PUBLIC_API_URL 
+  ? `${process.env.EXPO_PUBLIC_API_URL}/api/sync` 
+  : 'http://localhost:3000/api/sync'; 
+
+export const getDeviceId = async (): Promise<string> => {
+  try {
+    let id = await AsyncStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = 'dev_' + Math.random().toString(36).substr(2, 10) + Date.now().toString(36);
+      await AsyncStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch (e) {
+    console.error('DeviceId Error:', e);
+    return 'dev_fallback';
+  }
+};
+
+export const syncToCloud = async (state: AppState) => {
+  try {
+    const deviceId = await getDeviceId();
+    console.log(`[Sync] Triggering sync for ${deviceId}...`);
+    
+    const res = await fetch(`${API_URL}/${deviceId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state)
+    });
+
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    console.log('[Sync] Success');
+  } catch (e) {
+    console.warn('[Sync] Offline/Failed', e);
   }
 };

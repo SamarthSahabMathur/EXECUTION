@@ -1,176 +1,223 @@
-import React, { useState, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, Animated } from 'react-native';
-import { Exercise, Set as WorkoutSet, volume, resolveId } from '../utils/storage';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, Alert, Dimensions, PixelRatio } from 'react-native';
+import { Exercise, WorkoutSet, volume, resolveId } from '../utils/storage';
+
+// Responsive Helpers
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const res = (size: number) => Math.round(PixelRatio.roundToNearestPixel(size * (SCREEN_WIDTH / 375)));
 
 interface ExerciseCardProps {
   exercise: Exercise;
   lastBestSet: WorkoutSet | null;
-  lastDate: number | null; // Epoch ms
-  personalBest: { 
-    bestWeight?: { weight: number; reps: number; date: number };
-    bestVolume?: { weight: number; reps: number; date: number };
-  } | null;
-  onUpdateSet: (exerciseId: string, setId: string, updates: Partial<WorkoutSet>) => void;
-  onAddSet: (exerciseId: string) => void;
-  onRemoveExercise: (exerciseId: string) => void;
-  onCompleteSet: (exerciseId: string, setId: string) => void; 
+  lastDate: number | null;
+  personalBest: any | null;
+  onUpdateSet: (exId: string, setId: string, updates: Partial<WorkoutSet>) => void;
+  onAddSet: (exId: string) => void;
+  onRemoveExercise: (exId: string) => void;
+  onCompleteSet: (exId: string, setId: string) => void;
+  onSetRest: (exId: string, secs: number) => void;
+  onUpdateNotes: (exId: string, notes: string) => void;
 }
 
-export const ExerciseCard: React.FC<ExerciseCardProps> = ({
-  exercise,
-  lastBestSet,
+export const ExerciseCard: React.FC<ExerciseCardProps> = ({ 
+  exercise, 
+  lastBestSet, 
   lastDate,
   personalBest,
-  onUpdateSet,
-  onAddSet,
+  onUpdateSet, 
+  onAddSet, 
   onRemoveExercise,
   onCompleteSet,
+  onSetRest,
+  onUpdateNotes
 }) => {
-  const [expanded, setExpanded] = useState(true);
-  const [activeScalingSetId, setActiveScalingSetId] = useState<string | null>(null);
-  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const [showNotes, setShowNotes] = useState(false);
 
-  const animateCheck = () => {
-    Animated.sequence([
-      Animated.timing(scaleAnim, { toValue: 1.2, duration: 100, useNativeDriver: true }),
-      Animated.timing(scaleAnim, { toValue: 1, duration: 100, useNativeDriver: true }),
-    ]).start();
-  };
-
-  const getDaysAgoLabel = (ts: number | null) => {
-    if (!ts) return '';
-    const now = Date.now();
-    const diffDays = Math.floor((now - ts) / (1000 * 60 * 60 * 24));
-    if (diffDays === 0) return 'Today';
-    if (diffDays === 1) return 'Yesterday';
-    return `${diffDays} days ago`;
+  const getDaysAgo = (ts: number | null) => {
+    if (!ts) return null;
+    const diff = Date.now() - ts;
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Yesterday';
+    return `${days}d ago`;
   };
 
   return (
     <View style={styles.card}>
-      <TouchableOpacity 
-        style={styles.header} 
-        onPress={() => setExpanded(!expanded)}
-        activeOpacity={0.7}
-      >
-        <View style={styles.headerLeft}>
+      <View style={styles.header}>
+        <View style={styles.titleWrap}>
           <Text style={styles.name}>{exercise.name}</Text>
-          <View style={styles.historyRow}>
-            <Text style={styles.historyTxt}>
-              Last: {lastBestSet ? `${lastBestSet.weight}kg × ${lastBestSet.reps}` : 'No data'}
-              {lastDate && <Text style={styles.recencyTxt}> ({getDaysAgoLabel(lastDate)})</Text>}
-            </Text>
-          </View>
-          <View style={styles.pbSection}>
-            {personalBest?.bestWeight && (
-              <Text style={styles.pbTxt}>Best W: {personalBest.bestWeight.weight}kg</Text>
-            )}
-            {personalBest?.bestVolume && (
-              <Text style={styles.pbTxt}> | Best V: {volume(personalBest.bestVolume.weight, personalBest.bestVolume.reps)}</Text>
-            )}
+          <View style={styles.metaRow}>
+            {lastDate && <Text style={styles.recency}>{getDaysAgo(lastDate)}</Text>}
+            <TouchableOpacity 
+              style={styles.restSetting} 
+              onPress={() => {
+                Alert.prompt('Set Rest Time', 'Duration in seconds', (val) => {
+                  const s = parseInt(val);
+                  if (!isNaN(s)) onSetRest(exercise.id, s);
+                }, 'plain-text', exercise.restTime?.toString());
+              }}
+            >
+              <Text style={styles.restTxt}>⏱️ {exercise.restTime || 60}s</Text>
+            </TouchableOpacity>
           </View>
         </View>
-        <TouchableOpacity onPress={() => onRemoveExercise(exercise.id)}>
-          <Text style={styles.removeIcon}>✕</Text>
+        <TouchableOpacity 
+          style={{ padding: 4 }}
+          onPress={() => onRemoveExercise(exercise.id)}
+        >
+          <Text style={styles.remove}>REMOVE</Text>
         </TouchableOpacity>
+      </View>
+
+      <TouchableOpacity 
+        style={{ marginBottom: 16 }}
+        onPress={() => setShowNotes(!showNotes)}
+      >
+        <Text style={{ color: '#555', fontSize: 11, fontWeight: '800' }}>
+          {showNotes ? '▼ HIDE NOTES' : exercise.notes ? '💬 VIEW NOTES' : '➕ ADD NOTES'}
+        </Text>
       </TouchableOpacity>
 
-      {expanded && (
-        <View style={styles.content}>
-          <View style={styles.labels}>
-            <Text style={[styles.label, { width: 40 }]}>SET</Text>
-            <Text style={[styles.label, { flex: 1 }]}>WEIGHT (KG)</Text>
-            <Text style={[styles.label, { flex: 1 }]}>REPS</Text>
-            <Text style={[styles.label, { width: 40 }]}>DONE</Text>
-          </View>
-
-          {exercise.sets.map((set, i) => {
-            const curVol = volume(set.weight, set.reps);
-            
-            // ⭐ LOGIC: Must beat last session's BEST set
-            const isImproved = lastBestSet && (
-              set.weight > lastBestSet.weight ||
-              (set.weight === lastBestSet.weight && set.reps > lastBestSet.reps) ||
-              curVol > volume(lastBestSet.weight, lastBestSet.reps) + 1e-6
-            );
-
-            // PR LOGIC: Match against global bests
-            const matchesWeightPR = personalBest?.bestWeight && set.weight >= personalBest.bestWeight.weight && set.completed;
-            const matchesVolumePR = personalBest?.bestVolume && curVol >= volume(personalBest.bestVolume.weight, personalBest.bestVolume.reps) - 1e-6 && set.completed;
-
-            return (
-              <View key={set.id} style={styles.setRow}>
-                <Text style={styles.setNum}>{i + 1}</Text>
-                
-                <TextInput
-                  style={[styles.input, matchesWeightPR && styles.pbInput]}
-                  keyboardType="numeric"
-                  value={String(set.weight)}
-                  onChangeText={(val) => onUpdateSet(exercise.id, set.id, { weight: Number(val) || 0 })}
-                  placeholderTextColor="#444"
-                />
-
-                <TextInput
-                  style={[styles.input, matchesVolumePR && styles.pbInput]}
-                  keyboardType="numeric"
-                  value={String(set.reps)}
-                  onChangeText={(val) => onUpdateSet(exercise.id, set.id, { reps: Number(val) || 0 })}
-                  placeholderTextColor="#444"
-                />
-
-                <Animated.View style={{ transform: [{ scale: set.id === activeScalingSetId ? scaleAnim : 1 }] }}>
-                  <TouchableOpacity 
-                    style={[styles.check, set.completed && styles.checked]}
-                    onPress={() => {
-                      if (set.completed) {
-                        onUpdateSet(exercise.id, set.id, { completed: false });
-                      } else {
-                        setActiveScalingSetId(set.id);
-                        animateCheck();
-                        onCompleteSet(exercise.id, set.id);
-                      }
-                    }}
-                  >
-                    {set.completed && <Text style={styles.checkIcon}>✓</Text>}
-                  </TouchableOpacity>
-                </Animated.View>
-
-                {isImproved && <Text style={styles.star}>⭐</Text>}
-              </View>
-            );
-          })}
-
-          <TouchableOpacity style={styles.addBtn} onPress={() => onAddSet(exercise.id)}>
-            <Text style={styles.addBtnTxt}>+ ADD SET</Text>
-          </TouchableOpacity>
-        </View>
+      {showNotes && (
+        <TextInput
+          style={styles.notesInput}
+          placeholder="Technical cues or equipment settings..."
+          placeholderTextColor="#444"
+          multiline
+          value={exercise.notes || ''}
+          onChangeText={(t) => onUpdateNotes(exercise.id, t)}
+        />
       )}
+
+      <View style={styles.pbGrid}>
+        <View style={styles.pbItem}>
+          <Text style={styles.pbLabel}>MAX WEIGHT</Text>
+          <Text style={styles.pbVal}>{personalBest?.bestWeight?.weight || 0}kg</Text>
+        </View>
+        <View style={styles.pbItem}>
+          <Text style={styles.pbLabel}>EST. 1RM</Text>
+          <Text style={styles.pbVal}>{personalBest?.bestWeight?.estimated1RM || 0}kg</Text>
+        </View>
+        <View style={styles.pbItem}>
+          <Text style={styles.pbLabel}>MAX VOLUME</Text>
+          <Text style={styles.pbVal}>{personalBest?.bestVolume ? Math.round(volume(personalBest.bestVolume.weight, personalBest.bestVolume.reps)) : 0}</Text>
+        </View>
+      </View>
+
+      <View style={styles.setList}>
+        <View style={styles.setRow}>
+          <Text style={[styles.col, styles.colNarrow, styles.label]}>SET</Text>
+          <Text style={[styles.col, styles.label]}>KG</Text>
+          <Text style={[styles.col, styles.label]}>REPS</Text>
+          <Text style={[styles.col, styles.colNarrow]} />
+        </View>
+
+        {exercise.sets.map((set, i) => {
+          const isDone = set.completed;
+          const curVol = volume(set.weight, set.reps);
+          
+          // Improved Progress Detection
+          const existingRepBest = personalBest?.bestWeightPerRepRange?.[set.reps];
+          const isRepPB = !isDone && existingRepBest && (set.weight > existingRepBest.weight);
+          const isWeightPB = !isDone && personalBest?.bestWeight && (set.weight > personalBest.bestWeight.weight);
+          const isStar = isRepPB || isWeightPB;
+
+
+          // Type toggle logic: N -> W -> D -> F -> N
+          const toggleType = () => {
+            if (isDone) return;
+            const flow: Record<string, 'N' | 'W' | 'D' | 'F'> = { 'N': 'W', 'W': 'D', 'D': 'F', 'F': 'N' };
+            onUpdateSet(exercise.id, set.id, { type: flow[set.type] || 'N' });
+          };
+
+          return (
+            <View key={set.id} style={[styles.setRow, isDone && styles.doneRow]}>
+              <TouchableOpacity 
+                style={[styles.col, styles.colNarrow, styles.typeTag, set.type !== 'N' && styles.typeTagActive]}
+                onPress={toggleType}
+              >
+                <Text style={[styles.setIndex, set.type !== 'N' && styles.typeTxtActive]}>
+                  {set.type === 'N' ? i + 1 : set.type}
+                </Text>
+                {isStar && <Text style={styles.star}>⭐</Text>}
+              </TouchableOpacity>
+              
+              <TextInput
+                style={[styles.col, styles.input, isDone && styles.doneInput]}
+                keyboardType="numeric"
+                value={set.weight.toString()}
+                onChangeText={(v) => onUpdateSet(exercise.id, set.id, { weight: parseFloat(v) || 0 })}
+                editable={!isDone}
+                selectTextOnFocus
+              />
+              
+              <TextInput
+                style={[styles.col, styles.input, isDone && styles.doneInput]}
+                keyboardType="numeric"
+                value={set.reps.toString()}
+                onChangeText={(v) => onUpdateSet(exercise.id, set.id, { reps: parseInt(v) || 0 })}
+                editable={!isDone}
+                selectTextOnFocus
+              />
+
+              <TouchableOpacity 
+                style={[styles.col, styles.colNarrow, styles.check, isDone && styles.checkDone]}
+                onPress={() => onCompleteSet(exercise.id, set.id)}
+              >
+                <Text style={styles.checkTxt}>{isDone ? '✓' : ''}</Text>
+              </TouchableOpacity>
+            </View>
+          );
+        })}
+      </View>
+
+      <TouchableOpacity style={styles.addSet} onPress={() => onAddSet(exercise.id)}>
+        <Text style={styles.addSetTxt}>+ ADD SET</Text>
+      </TouchableOpacity>
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: '#111', borderRadius: 12, marginBottom: 16, overflow: 'hidden', borderWidth: 1, borderColor: '#222' },
-  header: { padding: 16, flexDirection: 'row', justifyContent: 'space-between', backgroundColor: '#1A1A1A' },
-  headerLeft: { flex: 1 },
-  name: { color: '#FFF', fontSize: 18, fontWeight: '700', marginBottom: 4 },
-  historyRow: { flexDirection: 'row', marginBottom: 4 },
-  historyTxt: { color: '#888', fontSize: 12 },
-  recencyTxt: { color: '#555', fontStyle: 'italic' },
-  pbSection: { flexDirection: 'row', flexWrap: 'wrap' },
-  pbTxt: { color: '#F39C12', fontSize: 12, fontWeight: '600' },
-  removeIcon: { color: '#444', fontSize: 18, paddingLeft: 10 },
-  content: { padding: 16 },
-  labels: { flexDirection: 'row', marginBottom: 8 },
-  label: { color: '#555', fontSize: 10, fontWeight: '800' },
-  setRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12, gap: 8 },
-  setNum: { width: 40, color: '#444', fontWeight: '700' },
-  input: { flex: 1, backgroundColor: '#1A1A1A', color: '#FFF', padding: 8, borderRadius: 6, fontSize: 16, fontWeight: '600', textAlign: 'center', borderWidth: 1, borderColor: 'transparent' },
-  pbInput: { borderColor: 'rgba(243, 156, 18, 0.3)', color: '#F39C12' },
-  check: { width: 40, height: 40, backgroundColor: '#1A1A1A', borderRadius: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: '#333' },
-  checked: { backgroundColor: '#F39C12', borderColor: '#F39C12' },
-  checkIcon: { color: '#000', fontSize: 18, fontWeight: '900' },
-  star: { fontSize: 14, marginLeft: 4 },
-  addBtn: { marginTop: 8, paddingVertical: 10, alignItems: 'center', borderWidth: 1, borderColor: '#333', borderRadius: 8, borderStyle: 'dashed' },
-  addBtnTxt: { color: '#666', fontSize: 12, fontWeight: '700' },
+  card: { backgroundColor: '#111', borderRadius: 16, padding: res(15), marginBottom: 20, borderWidth: 1, borderColor: '#222' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 15 },
+  titleWrap: { flex: 1, marginRight: 8 },
+  name: { color: '#FFF', fontSize: res(18), fontWeight: '900', letterSpacing: -0.5, marginBottom: 4 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  recency: { color: '#555', fontSize: res(10), fontWeight: '800', textTransform: 'uppercase' },
+  restSetting: { backgroundColor: '#1A1A1A', paddingVertical: 4, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, borderColor: '#333' },
+  restTxt: { color: '#F39C12', fontSize: res(10), fontWeight: '900' },
+  remove: { color: '#444', fontSize: res(9), fontWeight: '900' },
+  
+  pbGrid: { flexDirection: 'row', gap: 12, marginBottom: 15, paddingBottom: 15, borderBottomWidth: 1, borderBottomColor: '#222' },
+  pbItem: { flex: 1 },
+  pbLabel: { color: '#444', fontSize: res(8), fontWeight: '900', marginBottom: 4 },
+  pbVal: { color: '#AAA', fontSize: res(12), fontWeight: '800' },
+
+  notesInput: { backgroundColor: '#0A0A0A', borderLeftWidth: 2, borderLeftColor: '#F39C12', padding: 12, color: '#AAA', fontSize: res(12), marginBottom: 16, borderRadius: 4 },
+
+  setList: { marginBottom: 12 },
+  setRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 4, borderRadius: 10 },
+  doneRow: { backgroundColor: '#B8E986', opacity: 1 },
+  label: { color: '#444', fontSize: res(9), fontWeight: '900' },
+  col: { flex: 2, height: res(36), justifyContent: 'center' },
+  colNarrow: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  
+  typeTag: { width: res(30), height: res(30), borderRadius: res(15), backgroundColor: '#1A1A1A', justifyContent: 'center', alignItems: 'center' },
+  typeTagActive: { backgroundColor: '#F39C12' },
+  setIndex: { color: '#666', fontSize: res(13), fontWeight: '800' },
+  typeTxtActive: { color: '#000' },
+  
+  star: { position: 'absolute', top: -10, right: 0, fontSize: 10 },
+  
+  input: { backgroundColor: '#1A1A1A', borderRadius: 8, textAlign: 'center', color: '#FFF', fontSize: res(15), fontWeight: '700', borderWidth: 1, borderColor: '#333', minWidth: 40 },
+  doneInput: { backgroundColor: 'transparent', borderColor: 'transparent', color: '#000' },
+  
+  check: { width: res(32), height: res(32), backgroundColor: '#222', borderRadius: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#333' },
+  checkDone: { backgroundColor: 'rgba(0,0,0,0.1)', borderColor: 'transparent' },
+  checkTxt: { color: '#000', fontSize: res(14), fontWeight: '900' },
+  
+  addSet: { paddingVertical: 12, alignItems: 'center', borderTopWidth: 1, borderTopColor: '#222' },
+  addSetTxt: { color: '#F39C12', fontSize: res(12), fontWeight: '900' },
 });
