@@ -174,7 +174,7 @@ app.get('/health', (req, res) => {
 app.use('/debug/static', express.static(__dirname + '/static'));
 
 // Phase 6 Diagnostic Routes
-app.get('/api/debug/simulate/:mode', simulateCoach);
+api.get('/debug/simulate/:mode', simulateCoach);
 
 const { analyzePlateau } = require('./coachEngine');
 
@@ -183,7 +183,7 @@ const api = express.Router();
 app.use('/api', api);
 
 // Phase 7 Strategy Routes (User-Facing)
-app.get('/api/coach/status', async (req, res) => {
+api.get('/coach/status', async (req, res) => {
   try {
     const user = await User.findOne({}); // Singleton pattern for now
     if (!user) return res.status(404).json({ success: false, error: 'User not found' });
@@ -224,7 +224,7 @@ app.get('/api/coach/status', async (req, res) => {
   }
 });
 
-app.post('/api/coach/commit', async (req, res) => {
+api.post('/coach/commit', async (req, res) => {
   try {
     const { strategy } = req.body; // 'push' | 'deload'
     const user = await User.findOne({});
@@ -1388,11 +1388,12 @@ api.delete('/user/reset', async (_req, res) => {
 // HEALTH CHECK — used by the app to pre-warm Render on mount
 // ──────────────────────────────────────────────────────────────────────────────
 
-app.get('/api/health', (_req, res) => {
+api.get('/health', (_req, res) => {
   res.json({
     ok: true,
     ts: Date.now(),
     db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+    version: APP_VERSION,
   });
 });
 

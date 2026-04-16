@@ -216,7 +216,7 @@ export default function HomeScreen({ navigation }: any) {
 
   const fetchCoachStatus = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/coach/status`);
+      const res = await fetch(`${API_URL}/coach/status`);
       const json = await res.json();
       if (json.success) setCoachStatus(json);
     } catch { /* silent */ }

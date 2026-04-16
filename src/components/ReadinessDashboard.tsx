@@ -27,7 +27,7 @@ export default function ReadinessDashboard({ score, label, blockWeek }: Props) {
     Animated.timing(animatedValue, {
       toValue: score,
       duration: 1500,
-      useNativeDriver: true,
+      useNativeDriver: false, // strokeDashoffset is not a native-supported property
     }).start();
   }, [score]);
 
