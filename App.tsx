@@ -773,6 +773,7 @@ export default function App() {
             </Text>
           </View>
 
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
              <TouchableOpacity 
                hitSlop={{ top: 25, bottom: 25, left: 15, right: 15 }}
                style={{ marginRight: res(15), padding: 8 }} 
