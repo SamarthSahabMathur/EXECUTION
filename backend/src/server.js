@@ -1232,10 +1232,6 @@ api.get('/rewards', async (req, res) => {
 
 api.get('/progress/summary', async (req, res) => {
   try {
-    const user = await getSingletonUser();
-    if (!user) return res.status(404).json({ success: false, needsSetup: true, error: 'No user profile' });
-    const logs           = user.workoutLogs || [];
-    const weeklyRate     = calcWeeklyCompletionRate(logs, user.daysPerWeek);
     const u = await getSingletonUser();
     if (!u) return res.status(404).json({ success: false, needsSetup: true, error: 'No user profile' });
     const logs           = u.workoutLogs || [];
