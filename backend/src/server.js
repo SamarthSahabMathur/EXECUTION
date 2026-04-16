@@ -1338,7 +1338,13 @@ api.get('/progress/summary', async (req, res) => {
 
   } catch (e) {
     console.error(`[ERR] /progress/summary Failed:`, e);
-    res.status(500).json({ success: false, error: 'Internal Synthesis Error' });
+    // TEMPORARY: Expose message for emergency debugging on Render
+    res.status(500).json({ 
+      success: false, 
+      error: 'Final Synthesis Error', 
+      debug: e.message,
+      stack: e.stack ? 'present' : 'absent'
+    });
   }
 });
 
