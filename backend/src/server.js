@@ -103,17 +103,16 @@ app.use((req, res, next) => {
 });
 
 // ── 3. SECURITY & PERFORMANCE ───────────────────────────────────────────────
+app.set('trust proxy', 1); // Mandatory for Render/Cloudflare relative to rate-limiting
+
 app.use(helmet({
   contentSecurityPolicy: false,
   crossOriginEmbedderPolicy: false
 }));
 
 app.use(compression({ threshold: 1024 }));
-app.use(cors());
+app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] }));
 app.use(express.json());
-
-// TRUST PROXY: Mandatory for rate-limiting on Render/Cloudflare/IPv6
-app.set('trust proxy', 1);
 
 // ── 4. DEFENSIVE RATE LIMITING ──────────────────────────────────────────────
 const apiLimiter = rateLimit({
@@ -161,17 +160,7 @@ app.use('/api/debug', (req, res, next) => {
   next();
 });
 
-// ── 6. PRODUCTION HEARTBEAT ───────────────────────────────────────────────
-app.get('/health', (req, res) => {
-  const dbStatus = mongoose.connection.readyState === 1 ? 'up' : 'down';
-  res.status(200).json({ 
-    status: 'ok', 
-    db: dbStatus, 
-    timestamp: new Date().toISOString(),
-    uptime: process.uptime(),
-    version: APP_VERSION
-  });
-});
+// Standard endpoints fixed below in api router
 
 // Serving Coach Dashboard Static Files
 app.use('/debug/static', express.static(__dirname + '/static'));
@@ -757,7 +746,7 @@ api.post('/user/setup', async (req, res) => {
 
 // ─── GET /workout/today ───────────────────────────────────────────────────────
 
-app.get('/workout/today', async (req, res) => {
+api.get('/today', async (req, res) => {
   try {
     const user = await getSingletonUser();
     if (!user || !user.profileComplete || !user.routine || !user.routine.length) {
@@ -1280,7 +1269,7 @@ api.get('/progress', async (req, res) => {
 
 // ─── GET /health — keepalive ping (prevents Render 60s cold start surprise) ──
 
-api.get('/health', (_req, res) => res.json({ ok: true, ts: Date.now() }));
+// Health check at bottom
 
 // ─── GET /progress/summary — ProgressScreen data ─────────────────────────────
 
