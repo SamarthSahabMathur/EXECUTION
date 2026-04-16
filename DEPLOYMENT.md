@@ -6,7 +6,13 @@ This document outlines the professional deployment sequence for the "Execution" 
 
 ## 1. Hosting (Web Preview & Android)
 
-### Option A: Mobile (Primary)
+### Option A: Web (Automated Render Hosting)
+We have included a `render.yaml` file. Render will automatically detect this "Blueprint" and configure the correct settings:
+- **Build Command**: `npm install && npm run build:web`
+- **Publish Directory**: `dist`
+- **Routing**: Automatic SPA routing (redirects to `index.html`).
+
+### Option B: Mobile (Primary Experience)
 The core experience is designed for Android. Use **EAS** (Expo Application Services) to generate production builds.
 ```bash
 # Login to Expo
@@ -15,12 +21,6 @@ npx eas login
 # Build APK (Preview)
 npx eas build --profile preview --platform android
 ```
-
-### Option B: Web (Hosting on Render/Vercel)
-If hosting a web version to share a link, update your Render dashboard:
-- **Build Command**: `npm install && npm run build:web`
-- **Start Command**: `npx serve dist` (or your static server of choice)
-- **Environment Variables**: No external vars required for the core notebook logic.
 
 ---
 
