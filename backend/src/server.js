@@ -1275,11 +1275,16 @@ api.get('/progress', async (req, res) => {
 // ─── GET /progress/summary — ProgressScreen data ─────────────────────────────
 
 api.get('/progress/summary', async (req, res) => {
+  console.log(`[SYS] HIT /progress/summary - CID: ${req.id}`);
   try {
     const user = await getSingletonUser();
-    if (!user) return res.status(404).json({ success: false, needsSetup: true });
+    if (!user) {
+       console.warn(`[API] Summary Error: User not found`);
+       return res.status(404).json({ success: false, needsSetup: true });
+    }
 
     const logs = user.workoutLogs || [];
+    console.log(`[API] Processing summary for user: ${user._id} | Logs: ${logs.length}`);
 
     // Strength progress: compare last 2 sessions for each exercise
     const strengthMap = {};
@@ -1314,7 +1319,8 @@ api.get('/progress/summary', async (req, res) => {
     const totalVolumeTons = user.cachedStats?.totalVolumeTons || 0;
 
     // NEW: Athlete Intelligence Synthesis
-    const analytics = require('./utils/analyticsEngine').generateAthleteAnalytics(user);
+    // Pass as POJO to avoid Mongoose overhead in simulation
+    const analytics = require('./utils/analyticsEngine').generateAthleteAnalytics(user.toObject());
 
     res.json({
       success:             true,
@@ -1327,12 +1333,12 @@ api.get('/progress/summary', async (req, res) => {
       strengthProgress,
       totalStars:          user.totalStars || 0,
       trophyCount:         (user.trophies || []).length,
-      analytics            // ← Injected Elite Analytics
+      analytics
     });
 
   } catch (e) {
-    console.error(e);
-    res.status(500).json({ success: false, error: 'Server error' });
+    console.error(`[ERR] /progress/summary Failed:`, e);
+    res.status(500).json({ success: false, error: 'Internal Synthesis Error' });
   }
 });
 
