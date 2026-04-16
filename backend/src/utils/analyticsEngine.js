@@ -7,6 +7,7 @@
  */
 
 const { getReadiness } = require('../fatigueEngine');
+const { getEquilibriumState } = require('../coachLogic');
 
 const EMA_ALPHA = 0.2; // Health smoothing factor
 const EPSILON = 1e-3;  // Effectiveness stability guard
@@ -60,7 +61,10 @@ function generateAthleteAnalytics(user) {
         const penalty = Math.min(disagreement, 0.3);
         overallConfidence = Math.max(0.1, overallConfidence - penalty);
 
-        // --- 3. Stability & Health Metrics ---
+        // --- 3. Stability, Health & Equilibrium Metrics ---
+        
+        // Equilibrium Classification (MPC Requirement)
+        const equilibrium = getEquilibriumState(user, state, logs);
 
         // Macro-Drift Detection (Last 15 sessions)
         const recentReadiness = readinessHistory.map(r => r.score);
@@ -87,10 +91,14 @@ function generateAthleteAnalytics(user) {
             magnitude: Math.abs(effectivenessScore) > 0.8 ? 'STRONG' : Math.abs(effectivenessScore) > 0.3 ? 'MODERATE' : 'WEAK'
         };
 
+        const currentReadiness = getReadiness(state);
+
         return {
             ok: true,
+            score: Math.round(currentReadiness * 100), // Top-level score for Actuator UI
             confidence: Number(overallConfidence.toFixed(2)),
             healthScore: Number(smoothedHealth.toFixed(2)),
+            equilibrium, // Mandatory for Controller
             stability: {
                 score: Number(stabilityScore.toFixed(2)),
                 category: stabilityCategory,
@@ -112,6 +120,7 @@ function generateAthleteAnalytics(user) {
             errorType: 'SYNTHESIS_CRASH',
             confidence: 0,
             healthScore: 0,
+            equilibrium: 'STABLE_OPTIMUM',
             stability: { score: 0, category: 'UNSTABLE', duration: 0 },
             diagnostics: [{ type: 'ESTIMATOR_FAILURE', severity: 'CRITICAL', timestamp: Date.now() }],
             data: null

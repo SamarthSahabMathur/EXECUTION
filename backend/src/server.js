@@ -46,7 +46,14 @@ const {
   proteinTargetGrams,
   adjustWeight,
   shouldDeload,
+  getEquilibriumState,
 } = require('./coachLogic');
+
+// --- Intelligence Engines (MPC-Lite) ---
+const { repairAthleteState, handleQuarantineRecovery } = require('./utils/fatigueRepair');
+const { resolveAction } = require('./utils/controllerEngine');
+const { generateAthleteAnalytics } = require('./utils/analyticsEngine');
+
 
 const PORT        = process.env.PORT        || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/execution';
@@ -1319,10 +1326,6 @@ api.get('/progress/summary', async (req, res) => {
     const totalVolumeTons = user.cachedStats?.totalVolumeTons || 0;
 
     // --- Bounded Adaptive Control System (MPC-Lite) ---
-    const { repairAthleteState, handleQuarantineRecovery } = require('./utils/fatigueRepair');
-    const { resolveAction } = require('./utils/controllerEngine');
-    const { generateAthleteAnalytics } = require('./utils/analyticsEngine');
-
     // Layer 1: Repair corrupted metrics before estimation
     const corruptionRepaired = repairAthleteState(user);
     
@@ -1356,6 +1359,7 @@ api.get('/progress/summary', async (req, res) => {
           recommendation: controlResult // The "Actuator" output
       }
     });
+
 
 
   } catch (e) {
