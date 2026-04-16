@@ -242,6 +242,49 @@ app.post('/api/coach/commit', async (req, res) => {
   }
 });
 
+// ── 8. BIO-LOGISTICS & READINESS (Elite Phase 18) ───────────────────────────
+
+api.post('/fatigue/bio-feedback', async (req, res) => {
+  try {
+    const { soreness, sleep, stress } = req.body;
+    const user = await getSingletonUser();
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const { applyBioFeedback } = require('./fatigueEngine');
+    const newState = applyBioFeedback(user.fatigueState, { soreness, sleep, stress });
+    
+    // Track date of update to prevent multiple popups
+    newState.lastBioUpdateDate = new Date().toISOString().slice(0,10);
+    
+    user.fatigueState = newState;
+    user.markModified('fatigueState');
+    await user.save();
+
+    res.json({ 
+      success: true, 
+      readiness: getReadiness(user.fatigueState),
+      label: require('./fatigueEngine').getReadinessLabel(user.fatigueState)
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+api.get('/workout/substitute/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const user = await getSingletonUser();
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const { getSubstitute } = require('./workoutEngine');
+    const sub = getSubstitute(id, user.equipment, user.fatigueState, user.experienceLevel);
+    
+    res.json({ success: true, substitute: sub });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 function todayKey() {
   return new Date().toISOString().slice(0, 10);
 }
@@ -762,6 +805,16 @@ api.get('/workout/today', async (req, res) => {
       totalStars:  user.totalStars || 0,
       trophyCount: (user.trophies || []).length,
       readiness:   getReadiness(getSafeState(user)),
+      readinessDetails: {
+          label: require('./fatigueEngine').getReadinessLabel(getSafeState(user)),
+          blockWeek: user.fatigueState?.blockWeek || 1,
+          needsBioIntake: (user.fatigueState?.lastBioUpdateDate !== todayKey()) && !user.completedToday
+      },
+      coachNarrative: require('./utils/narrativeEngine').generateDailyBriefing(
+        user, 
+        getSafeState(user), 
+        getReadiness(getSafeState(user))
+      ),
       // Pass routineId for cache validation
       routineId:   user.routineMeta?.routineId || '',
       weekPlan:    buildWeekPlan(user),
@@ -1183,18 +1236,24 @@ api.get('/progress/summary', async (req, res) => {
     if (!user) return res.status(404).json({ success: false, needsSetup: true, error: 'No user profile' });
     const logs           = user.workoutLogs || [];
     const weeklyRate     = calcWeeklyCompletionRate(logs, user.daysPerWeek);
-    const last7Days      = buildLast7Days(logs);
-    const totalWorkouts  = uniqueWorkoutDays(logs).size;
+    const u = await getSingletonUser();
+    if (!u) return res.status(404).json({ success: false, needsSetup: true, error: 'No user profile' });
+    const logs           = u.workoutLogs || [];
+    const weeklyCompletionRate = calcWeeklyCompletionRate(logs, u.daysPerWeek);
+    const last7 = buildLast7Days(logs);
+    const totalVolumeTons = u.cachedStats?.totalVolumeTons || 0;
     res.json({
       success:              true,
-      streak:               user.streak || 0,
-      bestStreak:           user.bestStreak || 0,
-      totalWorkouts,
-      weeklyCompletionRate: weeklyRate,
-      last7Days,
-      strengthProgress:     buildStrengthProgress(logs),
-      totalStars:           user.totalStars || 0,
-      trophyCount:          (user.trophies || []).length,
+      streak:               u.streak || 0,
+      bestStreak:           u.bestStreak || 0,
+      totalWorkouts:        u.workoutLogs?.length || 0,
+      weeklyCompletionRate,
+      last7Days:            last7,
+      strengthProgress:     buildStrengthProgress(u),
+      totalStars:           u.totalStars || 0,
+      trophyCount:          u.trophyCount || 0,
+      totalVolumeTons,
+      analytics:            require('./utils/analyticsEngine').generateAthleteAnalytics(u)
     });
   } catch (e) {
     console.error(e);

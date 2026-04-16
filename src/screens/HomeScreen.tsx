@@ -10,6 +10,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL } from '../api/config';
 import CoachInsight from '../components/CoachInsight';
+import ReadinessDashboard from '../components/ReadinessDashboard';
+import BioIntakeModal from '../components/BioIntakeModal';
 
 const CACHE_KEY = 'execution_home_cache_v1';
 
@@ -66,6 +68,7 @@ export default function HomeScreen({ navigation }: any) {
   const [lastSessionWins, setLastSessionWins] = useState<string[]>([]);
   const [lastCoachNotes, setLastCoachNotes] = useState<any>(null);
   const [coachStatus, setCoachStatus] = useState<any>(null);
+  const [coachNarrative, setCoachNarrative] = useState<any>(null);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
   const [completedToday, setCompletedToday] = useState(false);
@@ -74,6 +77,9 @@ export default function HomeScreen({ navigation }: any) {
   const [totalStars, setTotalStars] = useState(0);
   const [trophyCount, setTrophyCount] = useState(0);
   const [readiness, setReadiness] = useState(1); // 0.0 to 1.0
+  const [readinessDetails, setReadinessDetails] = useState<any>(null);
+  const [showBioModal, setShowBioModal] = useState(false);
+  const [bioSaving, setBioSaving] = useState(false);
   const [connStatus, setConnStatus] = useState<'checking'|'online'|'offline'>('checking');
 
   // ── Loading state ─────────────────────────────────────────────────────────
@@ -147,7 +153,15 @@ export default function HomeScreen({ navigation }: any) {
         setNutrition(json.nutrition);
         setLastSessionWins(json.lastSessionHighlights || []);
         setLastCoachNotes(json.lastSessionCoachNotes || null);
+        setCoachNarrative(json.coachNarrative || null);
         setStreak(json.streak || 0);
+        setReadiness(json.readiness || 1);
+        setReadinessDetails(json.readinessDetails || null);
+        
+        // Auto-trigger bio feedback modal
+        if (json.readinessDetails?.needsBioIntake) {
+           setShowBioModal(true);
+        }
         setBestStreak(json.bestStreak || 0);
         setCompletedToday(json.completedToday || false);
         setWeeklyRate(json.weeklyCompletionRate || 0);
@@ -168,6 +182,7 @@ export default function HomeScreen({ navigation }: any) {
           totalStars: json.totalStars || 0,
           trophyCount: json.trophyCount || 0,
           readiness: json.readiness || 1,
+          coachNarrative: json.coachNarrative || null,
           weekPlan: json.weekPlan || [],   // ← WeekScreen reads this — zero extra API call
         })).catch(() => { });
         setDebugInfo('Success');
@@ -207,6 +222,27 @@ export default function HomeScreen({ navigation }: any) {
     } catch { /* silent */ }
   };
 
+  const saveBioFeedback = async (data: any) => {
+    setBioSaving(true);
+    try {
+      const resp = await fetch(`${API_URL}/fatigue/bio-feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const resJson = await resp.json();
+      if (resJson.success) {
+        setReadiness(resJson.readiness);
+        setReadinessDetails((prev: any) => ({ ...prev, label: resJson.label, needsBioIntake: false }));
+        setShowBioModal(false);
+      }
+    } catch (e) {
+      console.error("Bio feedback sync failed:", e);
+    } finally {
+      setBioSaving(false);
+    }
+  };
+
   // ── On mount: load cache FIRST, then fetch fresh data ───────────────────────
   // This eliminates the race condition where useFocusEffect fired fetchToday()
   // before AsyncStorage finished reading, causing loading=true to override cache.
@@ -232,6 +268,7 @@ export default function HomeScreen({ navigation }: any) {
             setTotalStars(cached.totalStars || 0);
             setTrophyCount(cached.trophyCount || 0);
             setReadiness(cached.readiness || 1);
+            setCoachNarrative(cached.coachNarrative || null);
             // Dismiss spinner — cached data renders the full screen instantly
             // fetchToday() below will silently refresh with fresh server data
             setLoading(false);
@@ -377,22 +414,19 @@ export default function HomeScreen({ navigation }: any) {
 
         <View style={s.content}>
 
-          {/* ── COACH STRATEGY BANNER (Phase 7) ── */}
-          {coachStatus && coachStatus.status !== 'maintain' && (
-            <TouchableOpacity 
-              style={[s.coachBanner, coachStatus.status === 'push' ? s.pushB : s.deloadB]}
-              onPress={() => navigation.navigate('CoachHub')}
-              activeOpacity={0.8}
-            >
-              <View style={s.coachIconWrap}>
-                <Text style={s.coachIcon}>{coachStatus.status === 'push' ? '⚡' : '🛡️'}</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={s.coachBTitle}>{coachStatus.status === 'push' ? 'STRATEGY: PUSH RECOMMENDED' : 'STRATEGY: DELOAD SUGGESTED'}</Text>
-                <Text style={s.coachBSub} numberOfLines={1}>{coachStatus.reason}</Text>
-              </View>
-              <Text style={s.chevron}>→</Text>
-            </TouchableOpacity>
+          {/* ── COACH INSIGHT & READINESS (Elite Phase 18/19) ── */}
+          <CoachInsight
+            narrative={coachNarrative}
+            status={coachStatus?.status}
+            reason={coachStatus?.reason}
+          />
+
+          {readinessDetails && (
+            <ReadinessDashboard 
+              score={readiness} 
+              label={readinessDetails.label} 
+              blockWeek={readinessDetails.blockWeek} 
+            />
           )}
 
           {/* ── STREAK CARD ── */}
@@ -592,6 +626,12 @@ export default function HomeScreen({ navigation }: any) {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <BioIntakeModal 
+        visible={showBioModal} 
+        loading={bioSaving} 
+        onSave={saveBioFeedback} 
+      />
     </View>
   );
 }

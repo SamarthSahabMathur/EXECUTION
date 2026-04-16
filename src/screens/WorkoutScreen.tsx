@@ -165,6 +165,7 @@ type Action =
   | { type: 'TOGGLE_COMPLETE'; exIdx: number; setIdx: number; restSec: number }
   | { type: 'ADD_EXERCISE';    exercise: ExerciseType; restSec: number }
   | { type: 'REMOVE_EXERCISE'; exIdx: number }
+  | { type: 'REPLACE_EXERCISE'; exIdx: number; newEx: ExerciseType }
   | { type: 'SET_NOTE';        value: string }
   // Timer
   | { type: 'TICK_TIMER' }
@@ -260,6 +261,12 @@ function workoutReducer(state: WorkoutState, action: Action): WorkoutState {
       return {
         ...state,
         exercises: state.exercises.filter((_, i) => i !== action.exIdx),
+      };
+    case 'REPLACE_EXERCISE':
+      return {
+        ...state,
+        exercises: state.exercises.map((ex, i) => i === action.exIdx ? action.newEx : ex),
+        restSecById: { ...state.restSecById, [action.newEx.id]: defaultRestSec(action.newEx) }
       };
 
     // ── SET_NOTES ─────────────────────────────────────────────────────────────
@@ -627,6 +634,33 @@ export default function WorkoutScreen({ route, navigation }: any) {
     );
   }, [state.exercises]);
 
+  const swapExercise = useCallback(async (exIdx: number) => {
+    const ex = state.exercises[exIdx];
+    try {
+      const res = await fetch(`${API_URL}/workout/substitute/${ex.id}`);
+      const json = await res.json();
+      if (json.success && json.substitute) {
+        const sub = json.substitute;
+        const newEx: ExerciseType = {
+          id: sub.id, name: sub.name, muscleGroup: sub.muscleGroup,
+          isCompound: sub.tier === 1,
+          repRange: sub.repRange || [8, 12],
+          targetWeight: 20, targetSets: sub.targetSets || 3,
+          previous: [], plateauWarning: false,
+          sets: Array.from({ length: sub.targetSets || 3 }, () => ({
+            weight: '20', reps: String(sub.repRange?.[0] || 8), completed: false
+          }))
+        };
+        dispatch({ type: 'REPLACE_EXERCISE', exIdx, newEx });
+        triggerHaptic('impactMedium');
+      } else {
+        Alert.alert('No substitute', 'Could not find a suitable swap for this movement category.');
+      }
+    } catch {
+      Alert.alert('Network error', 'Failed to fetch substitution.');
+    }
+  }, [state.exercises]);
+
   // ── Finish flow ──────────────────────────────────────────────────────────
 
   const handleFinish = useCallback(() => {
@@ -793,6 +827,10 @@ export default function WorkoutScreen({ route, navigation }: any) {
                   <TouchableOpacity onPress={() => removeExercise(i)}
                     style={s.removeTouchable} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
                     <Text style={s.removeX}>✕</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => swapExercise(i)}
+                    style={[s.removeTouchable, { marginRight: 8 }]} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                    <Text style={[s.removeX, { color: GOLD }]}>🔄</Text>
                   </TouchableOpacity>
                 </View>
 
