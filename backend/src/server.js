@@ -65,6 +65,9 @@ const crypto      = require('node:crypto');
 
 const app = express();
 
+const api = express.Router();
+app.use('/api', api);
+
 const APP_VERSION = '1.0.0';
 
 // ── 1. TRACEABILITY & METRICS ───────────────────────────────────────────────
@@ -177,10 +180,6 @@ app.use('/debug/static', express.static(__dirname + '/static'));
 api.get('/debug/simulate/:mode', simulateCoach);
 
 const { analyzePlateau } = require('./coachEngine');
-
-// Initialize the API Router early to avoid reference errors
-const api = express.Router();
-app.use('/api', api);
 
 // Phase 7 Strategy Routes (User-Facing)
 api.get('/coach/status', async (req, res) => {
