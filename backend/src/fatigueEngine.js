@@ -205,6 +205,15 @@ function applyBioFeedback(state, { soreness, sleep, stress }) {
     return s;
 }
 
+/**
+ * smoothRPE
+ * Exponential Moving Average (EMA) for RPE to filter transient performance noise.
+ */
+function smoothRPE(prev, current) {
+    const alpha = 0.3;
+    return (alpha * current) + (1 - alpha) * (prev || current);
+}
+
 module.exports = {
-  initState, getSafeState, applyWorkout, simulateWorkout, recover, getReadiness, getReadinessLabel, applyBioFeedback
+  initState, getSafeState, applyWorkout, simulateWorkout, recover, getReadiness, getReadinessLabel, applyBioFeedback, smoothRPE
 };
