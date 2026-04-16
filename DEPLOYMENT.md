@@ -1,72 +1,42 @@
-# Deployment Blueprint: Execution Training Platform
+# Deployment Blueprint: Execution Gym Notebook
 
-This document outlines the professional deployment sequence for the "Execution" ecosystem on Render (Backend) and EAS (Mobile).
-
----
-
-## 1. Backend Deployment (Render)
-
-### Environment Variables (.env)
-Set these in the Render Dashboard:
-- `NODE_ENV`: `production`
-- `MONGODB_URI`: `mongodb+srv://...` (Atlas connection string)
-- `DEBUG_KEY`: `[YourSecretUuid]` (Used for Coach Dashboard access)
-- `DEBUG_ENABLED`: `true` (Set to `false` to disable diagnostic routes)
-- `JWT_SECRET`: `[HighEntropyString]` (Prepared for future authentication)
-- `PORT`: `5000`
-
-### Reliability Tweak: Keep-Alive
-Render's free tier sleeps after 15 mins of inactivity.
-- **Recommendation**: Set up a free **UptimeRobot** monitor to `GET /health` every 5-10 minutes. This prevents cold-start delays for users.
+This document outlines the professional deployment sequence for the "Execution" Gym Notebook. The app is now fully self-contained and uses local-first storage, requiring no external backend.
 
 ---
 
-## 2. Mobile Deployment (EAS / Android)
+## 1. Hosting (Web Preview & Android)
 
-### Configuration
-The app uses environment-based configuration for the API URL.
-- **Local Dev**: Uses `DEV_LAN_IP`.
-- **Production**: Uses `EXPO_PUBLIC_API_URL`.
-
-### Build Sequence
+### Option A: Mobile (Primary)
+The core experience is designed for Android. Use **EAS** (Expo Application Services) to generate production builds.
 ```bash
-# Set prod URL
-set EXPO_PUBLIC_API_URL=https://your-app.onrender.com
+# Login to Expo
+npx eas login
 
-# Build APK
-eas build --profile preview --platform android
+# Build APK (Preview)
+npx eas build --profile preview --platform android
 ```
+
+### Option B: Web (Hosting on Render/Vercel)
+If hosting a web version to share a link, update your Render dashboard:
+- **Build Command**: `npm install && npm run build:web`
+- **Start Command**: `npx serve dist` (or your static server of choice)
+- **Environment Variables**: No external vars required for the core notebook logic.
 
 ---
 
-## 3. Automated Production Smoke Test
-
-We have provided a PowerShell script to verify deployment integrity in seconds.
-
-### Usage
-```powershell
-.\smoke-test.ps1 https://your-app.onrender.com
-```
-
-### Checks Performed:
-1. **Health**: DB status, uptime, and app version telemetry.
-2. **Traceability**: Verification of `X-Request-Id` and `X-App-Version` headers.
-3. **Smart Caching**: Ensuring dynamic data is not cached by browsers.
-4. **Debug Guard**: Confirming diagnostic routes are restricted by `x-debug-key`.
-5. **Rate Limiting**: Verifying the IP-based 429 lockout logic works.
-6. **Anonymization**: Confirming stack traces are hidden in production error responses.
+## 2. Architecture: Sovereign Lockdown
+The system is designed for maximum privacy and resilience:
+- **Data**: Stored locally via `@react-native-async-storage/async-storage`.
+- **Logic**: All Personal Best tracking and history management happens on-device.
+- **Reporting**: PDF reports are generated locally using `expo-print` and `expo-sharing`.
 
 ---
 
-## 4. Operational Audit: Logging
-After deployment, open the Render Logs and verify:
-- **Structure**: Logs show Request IDs correlating to client calls.
-- **Performance**: Morgan logs reveal response times (e.g., `120 ms`).
-- **Anonymity**: No internal file paths or stack traces appear during errors.
+## 3. Operations & Maintenance
+- **Backups**: Currently local-only. To migrate data, use the **PDF Export** tool to capture your training history.
+- **Updates**: Push code to GitHub; Render (if used) will auto-deploy the web build, and EAS can handle Over-the-Air (OTA) updates for mobile.
 
 ---
 
 ## 🏆 Final Verdict
-The infrastructure is now deployment-grade. You have full observability into slow requests, memory pressure, and training trends. 
-
-**Execution is officially ready for real-world sessions.**
+The "Execution" Gym Notebook is a lean, reliable, and high-performance training tool. It eliminates server latency and database costs, putting your training logs entirely in your control.
