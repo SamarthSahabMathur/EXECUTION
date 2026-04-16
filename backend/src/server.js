@@ -1276,7 +1276,7 @@ api.get('/progress', async (req, res) => {
 
 api.get('/progress/summary', async (req, res) => {
   try {
-    const user = await getSingletonUserLean();
+    const user = await getSingletonUser();
     if (!user) return res.status(404).json({ success: false, needsSetup: true });
 
     const logs = user.workoutLogs || [];
@@ -1313,6 +1313,9 @@ api.get('/progress/summary', async (req, res) => {
       || uniqueWorkoutDays(logs).size;
     const totalVolumeTons = user.cachedStats?.totalVolumeTons || 0;
 
+    // NEW: Athlete Intelligence Synthesis
+    const analytics = require('./utils/analyticsEngine').generateAthleteAnalytics(user);
+
     res.json({
       success:             true,
       streak:              user.streak || 0,
@@ -1324,6 +1327,7 @@ api.get('/progress/summary', async (req, res) => {
       strengthProgress,
       totalStars:          user.totalStars || 0,
       trophyCount:         (user.trophies || []).length,
+      analytics            // ← Injected Elite Analytics
     });
 
   } catch (e) {
