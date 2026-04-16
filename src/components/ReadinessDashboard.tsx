@@ -8,34 +8,71 @@ const STROKE = 12;
 const RADIUS = (SIZE - STROKE) / 2;
 const CIRCUM = 2 * Math.PI * RADIUS;
 
-const GOLD = '#F5C518';
 const GREEN = '#4CD964';
 const YELLOW = '#FFCC00';
 const RED = '#FF3B30';
-const BLUE = '#5AC8FA'; // Recovery Mode
+const BLUE = '#5AC8FA';
 
 interface Props {
   score: number; // 0.0 to 1.0
   label: string;
   blockWeek: number;
+  recommendation?: {
+      action: string;
+      magnitude: number;
+      reason: string;
+      evidence: string;
+  };
+  stability?: {
+      category: string;
+      score: number;
+      duration: number;
+  };
+  longTermDrift?: number;
 }
 
-export default function ReadinessDashboard({ score, label, blockWeek }: Props) {
+export default function ReadinessDashboard({ 
+    score, 
+    label, 
+    blockWeek, 
+    recommendation, 
+    stability,
+    longTermDrift = 0
+}: Props) {
   const animatedValue = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.timing(animatedValue, {
       toValue: score,
       duration: 1500,
-      useNativeDriver: false, // strokeDashoffset is not a native-supported property
+      useNativeDriver: false,
     }).start();
   }, [score]);
 
   const getColor = () => {
-    if (label === 'Recovery Mode') return BLUE;
+    if (label === 'Recovery Mode' || label === 'RECALIBRATING') return BLUE;
     if (score > 0.75) return GREEN;
     if (score > 0.45) return YELLOW;
     return RED;
+  };
+
+  const getActionLabel = () => {
+      if (!recommendation) return 'Analyzing patterns...';
+      const { action, magnitude } = recommendation;
+      
+      if (action === 'RECALIBRATE') return 'RECALIBRATING MODEL...';
+      if (action === 'HOLD') {
+          const dur = stability?.duration || 0;
+          return `Maintain (Stable ${dur}s)${longTermDrift >= 0 ? ' ↑' : ' ↓'}`;
+      }
+      
+      const magPrefix = magnitude > 0 ? '+' : '';
+      const magStr = magnitude !== 0 ? ` (${magPrefix}${Math.round(magnitude * 100)}%)` : '';
+      
+      if (action === 'INCREASE_INTENSITY') return `Intensify${magStr}`;
+      if (action === 'DELOAD') return `Recovery Phase${magStr}`;
+      
+      return action.replace('_', ' ');
   };
 
   const strokeDashoffset = animatedValue.interpolate({
@@ -49,7 +86,7 @@ export default function ReadinessDashboard({ score, label, blockWeek }: Props) {
     <View style={styles.container}>
       <View style={styles.chartWrapper}>
         <Svg width={SIZE} height={SIZE}>
-          <G rotation="-90" origin={`${SIZE / 2}, ${SIZE / 2}`}>
+          <G rotation={-90} originX={SIZE / 2} originY={SIZE / 2}>
             <Circle
               cx={SIZE / 2}
               cy={SIZE / 2}
@@ -76,6 +113,9 @@ export default function ReadinessDashboard({ score, label, blockWeek }: Props) {
             {Math.round(score * 100)}%
           </Text>
           <Text style={styles.statusLabel}>{label}</Text>
+          <View style={styles.actionBadge}>
+            <Text style={styles.actionText}>{getActionLabel()}</Text>
+          </View>
         </View>
       </View>
 
@@ -129,6 +169,20 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginTop: -4,
     textTransform: 'uppercase',
+  },
+  actionBadge: {
+    backgroundColor: '#1E1E1E',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#333'
+  },
+  actionText: {
+    color: '#EEE',
+    fontSize: 10,
+    fontWeight: '800',
   },
   infoRow: {
     flexDirection: 'row',

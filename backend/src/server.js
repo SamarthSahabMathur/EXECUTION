@@ -1318,9 +1318,27 @@ api.get('/progress/summary', async (req, res) => {
       || uniqueWorkoutDays(logs).size;
     const totalVolumeTons = user.cachedStats?.totalVolumeTons || 0;
 
-    // NEW: Athlete Intelligence Synthesis
-    // Pass as POJO to avoid Mongoose overhead in simulation
-    const analytics = require('./utils/analyticsEngine').generateAthleteAnalytics(user.toObject());
+    // --- Bounded Adaptive Control System (MPC-Lite) ---
+    const { repairAthleteState, handleQuarantineRecovery } = require('./utils/fatigueRepair');
+    const { resolveAction } = require('./utils/controllerEngine');
+    const { generateAthleteAnalytics } = require('./utils/analyticsEngine');
+
+    // Layer 1: Repair corrupted metrics before estimation
+    const corruptionRepaired = repairAthleteState(user);
+    
+    // Layer 2: Estimate State (Estimator)
+    const analytics = generateAthleteAnalytics(user.toObject());
+    
+    // Layer 1.5: Handle Quarantine Recovery (Session counting)
+    handleQuarantineRecovery(user, analytics);
+
+    // Layer 3: Resolve Control Action (Controller)
+    const controlResult = resolveAction(analytics, user.fatigueState || {}, logs);
+
+    // PERSISTENCE: Save if state shifted (Repair or Recovery)
+    if (corruptionRepaired || user.isModified('fatigueState')) {
+        await user.save();
+    }
 
     res.json({
       success:             true,
@@ -1333,8 +1351,12 @@ api.get('/progress/summary', async (req, res) => {
       strengthProgress,
       totalStars:          user.totalStars || 0,
       trophyCount:         (user.trophies || []).length,
-      analytics
+      analytics: {
+          ...analytics,
+          recommendation: controlResult // The "Actuator" output
+      }
     });
+
 
   } catch (e) {
     console.error(`[ERR] /progress/summary Failed:`, e);

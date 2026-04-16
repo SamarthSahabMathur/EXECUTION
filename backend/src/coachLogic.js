@@ -306,20 +306,65 @@ function adjustWeight(prevWeight, avgRPE, recentIncreases = 0) {
 }
 
 /** 
+ * Physiological Equilibrium Classifier.
+ * Distinguishes between Optimum Training, Plateau, and Overreach.
+ */
+function getEquilibriumState(user, state, logs) {
+    if (!state || !logs || logs.length < 3) return 'STABLE_OPTIMUM';
+
+    const recentLogs = logs.slice(-5);
+    const systemicFatigue = state.systemicFatigue || 0;
+    
+    // Performance Slope Calculation (Last 3 sessions)
+    const performanceTrend = calculatePerformanceTrend(recentLogs);
+    const plateauDuration = state.plateauCounter || 0;
+
+    // 1. OVERREACH: High Fatigue + Negative Performance Trend
+    if (systemicFatigue > 1.2 && performanceTrend < -0.05) {
+        return 'OVERREACH';
+    }
+
+    // 2. PLATEAU: Plateau Performance + Low/Stable Fatigue
+    // We check if performance has stayed within a +/- 2% band
+    const isPerformanceFlat = Math.abs(performanceTrend) < 0.02;
+    if (isPerformanceFlat && systemicFatigue < 0.9) {
+        // Hysteresis: Only classify as PLATEAU after 3 consistent sessions
+        if (plateauDuration >= 3) return 'PLATEAU';
+    }
+
+    return 'STABLE_OPTIMUM';
+}
+
+/**
+ * calculatePerformanceTrend
+ * Heuristic: averages the max weight change across compound lifts over last 3 sessions.
+ */
+function calculatePerformanceTrend(logs) {
+    if (logs.length < 3) return 0;
+    const getSessionVolume = (log) => (log.exercises || []).reduce((sum, ex) => {
+        return sum + (ex.sets || []).reduce((s, set) => s + (set.completed ? (Number(set.weight) * Number(set.reps)) : 0), 0);
+    }, 0);
+
+    const v1 = getSessionVolume(logs[logs.length-1]);
+    const v2 = getSessionVolume(logs[logs.length-3]);
+    
+    if (v2 === 0) return 0;
+    return (v1 - v2) / v2;
+}
+
+/** 
  * Physiological Deload Trigger.
  * DUAL CONDITION: Prevents hyper-sensitive deloading.
  */
-function shouldDeload(state) {
+function shouldDeload(state, equilibrium) {
   if (!state) return false;
+  const systemicExhausted = state.systemicFatigue > 1.25;
   
-  const systemicExhausted = state.systemicFatigue > 1.2;
+  // Escalated correction: If OVERREACH is confirmed by the classifier, 
+  // we deload even if systemic fatigue is slightly lower than the hard limit.
+  if (equilibrium === 'OVERREACH') return true;
   
-  const muscles = Object.values(state.muscles || {});
-  const avgFatigue = muscles.reduce((sum, m) => sum + Math.max(0, m.fatigue - m.fitness), 0) / muscles.length;
-  // If avg performance is significantly dropping across the board
-  // where accumulated fatigue outweighs fitness heavily
-  
-  return systemicExhausted && avgFatigue > 0.8;
+  return systemicExhausted;
 }
 
 // ─── EXPORTS ──────────────────────────────────────────────────────────────────
@@ -340,4 +385,5 @@ module.exports = {
   roundHalf,
   adjustWeight,
   shouldDeload,
+  getEquilibriumState
 };

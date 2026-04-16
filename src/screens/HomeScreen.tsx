@@ -155,8 +155,14 @@ export default function HomeScreen({ navigation }: any) {
         setLastCoachNotes(json.lastSessionCoachNotes || null);
         setCoachNarrative(json.coachNarrative || null);
         setStreak(json.streak || 0);
-        setReadiness(json.readiness || 1);
-        setReadinessDetails(json.readinessDetails || null);
+        setReadiness(json.analytics?.score / 100 || 1);
+        setReadinessDetails({
+            label: json.analytics?.stability?.category === 'UNSTABLE' ? 'RECALIBRATING' : (json.analytics?.forecast?.tomorrowReadiness > 70 ? 'High Readiness' : 'Recovery Mode'),
+            blockWeek: user.fatigueState?.blockWeek || 1,
+            recommendation: json.analytics?.recommendation,
+            stability: json.analytics?.stability,
+            longTermDrift: json.analytics?.data?.longTermDrift
+        });
         
         // Auto-trigger bio feedback modal
         if (json.readinessDetails?.needsBioIntake) {
@@ -426,6 +432,9 @@ export default function HomeScreen({ navigation }: any) {
               score={readiness} 
               label={readinessDetails.label} 
               blockWeek={readinessDetails.blockWeek} 
+              recommendation={readinessDetails.recommendation}
+              stability={readinessDetails.stability}
+              longTermDrift={readinessDetails.longTermDrift}
             />
           )}
 
