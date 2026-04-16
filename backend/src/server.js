@@ -65,10 +65,15 @@ const crypto      = require('node:crypto');
 
 const app = express();
 
+const APP_VERSION = '1.0.0';
+
+// ── 0. GLOBAL MIDDLEWARE (Security & Preflight) ───────────────────────────
+app.set('trust proxy', 1); // Mandatory for Render/Cloudflare
+app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'] }));
+app.use(express.json());
+
 const api = express.Router();
 app.use('/api', api);
-
-const APP_VERSION = '1.0.0';
 
 // ── 1. TRACEABILITY & METRICS ───────────────────────────────────────────────
 let totalRequests = 0;
@@ -102,17 +107,13 @@ app.use((req, res, next) => {
   next();
 });
 
-// ── 3. SECURITY & PERFORMANCE ───────────────────────────────────────────────
-app.set('trust proxy', 1); // Mandatory for Render/Cloudflare relative to rate-limiting
-
+// ── 3. PERFORMANCE & LOGS ───────────────────────────────────────────────
 app.use(helmet({
   contentSecurityPolicy: false,
   crossOriginEmbedderPolicy: false
 }));
 
 app.use(compression({ threshold: 1024 }));
-app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] }));
-app.use(express.json());
 
 // ── 4. DEFENSIVE RATE LIMITING ──────────────────────────────────────────────
 const apiLimiter = rateLimit({
@@ -746,7 +747,7 @@ api.post('/user/setup', async (req, res) => {
 
 // ─── GET /workout/today ───────────────────────────────────────────────────────
 
-api.get('/today', async (req, res) => {
+api.get('/workout/today', async (req, res) => {
   try {
     const user = await getSingletonUser();
     if (!user || !user.profileComplete || !user.routine || !user.routine.length) {
