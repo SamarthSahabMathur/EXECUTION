@@ -1,5 +1,3 @@
-'use strict';
-
 const {
   initState,
   getSafeState,
@@ -8,270 +6,234 @@ const {
   getReadiness
 } = require('./fatigueEngine');
 
-const {
-  buildAdaptiveWeek
-} = require('./adaptiveScheduler');
-const { mpcChooseDay } = require('./mpcScheduler');
-const { normalizeMuscle } = require('./constants/muscles');
+const { buildAdaptiveWeek } = require('./adaptiveScheduler');
+const { normalizeMuscle, DAY_MUSCLES } = require('./constants/muscles');
 const { STRATEGIES } = require('./constants/strategies');
+const { findBestTemplate, TEMPLATES } = require('./constants/templates');
+const { INTENSITY_MAP, getIntensityForDay } = require('./constants/pacing');
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// STEP 3: EXERCISE DATABASE
-// ─────────────────────────────────────────────────────────────────────────────
-
 const EXERCISES = [
-  // PUSH
-  { id: 'bench', name: 'Bench Press', muscle: 'chest', movement: 'horizontal_push', type: 'compound', secondaryMuscles: { triceps: 0.6, shoulders: 0.4 }, tags: ['gym', 'barbell'] },
-  { id: 'incline_db', name: 'Incline DB Press', muscle: 'chest', movement: 'incline_push', type: 'compound', secondaryMuscles: { triceps: 0.5, shoulders: 0.5 }, tags: ['gym', 'home', 'dumbbell'] },
-  { id: 'pushup', name: 'Push-Up', muscle: 'chest', movement: 'horizontal_push', type: 'compound', secondaryMuscles: { triceps: 0.4, shoulders: 0.3 }, tags: ['home', 'gym', 'bodyweight'] },
-  { id: 'db_press', name: 'Dumbbell Press', muscle: 'chest', movement: 'horizontal_push', type: 'compound', secondaryMuscles: { triceps: 0.5, shoulders: 0.4 }, tags: ['home', 'gym', 'dumbbell'] },
-  { id: 'ohp', name: 'Overhead Press', muscle: 'shoulders', movement: 'vertical_push', type: 'compound', secondaryMuscles: { triceps: 0.6 }, tags: ['gym', 'barbell', 'dumbbell'] },
-  { id: 'lat_raise', name: 'Lateral Raise', muscle: 'shoulders', movement: 'shoulder_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
-  { id: 'front_raise', name: 'Front Raise', muscle: 'shoulders', movement: 'shoulder_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
-  { id: 'pushdown', name: 'Tricep Pushdown', muscle: 'triceps', movement: 'tricep_iso', type: 'isolation', tags: ['gym', 'cable'] },
-  { id: 'skull', name: 'Skull Crusher', muscle: 'triceps', movement: 'tricep_iso', type: 'isolation', tags: ['gym', 'barbell'] },
-  { id: 'cable_fly', name: 'Cable Fly', muscle: 'chest', movement: 'chest_iso', type: 'isolation', tags: ['gym', 'cable'] },
-  { id: 'db_fly', name: 'DB Fly', muscle: 'chest', movement: 'chest_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  // --- CHEST ---
+  { id: 'bench_bb', name: 'Barbell Bench Press', muscle: 'chest', movement: 'horizontal_push', tier: 3, equipment: 'barbell', axial: 'medium' },
+  { id: 'bench_db', name: 'Dumbbell Bench Press', muscle: 'chest', movement: 'horizontal_push', tier: 2, equipment: 'dumbbell', axial: 'low' },
+  { id: 'bench_mach', name: 'Machine Chest Press', muscle: 'chest', movement: 'horizontal_push', tier: 1, equipment: 'machine', axial: 'none' },
+  { id: 'incline_bb', name: 'Incline Barbell Press', muscle: 'chest', movement: 'incline_push', tier: 3, equipment: 'barbell', axial: 'medium' },
+  { id: 'incline_db', name: 'Incline Dumbbell Press', muscle: 'chest', movement: 'incline_push', tier: 2, equipment: 'dumbbell', axial: 'low' },
+  { id: 'pushup', name: 'Push-Up', muscle: 'chest', movement: 'horizontal_push', tier: 1, equipment: 'bodyweight', axial: 'none' },
+  { id: 'pec_deck', name: 'Pec Deck Fly', muscle: 'chest', movement: 'chest_iso', tier: 1, equipment: 'machine', axial: 'none' },
+  { id: 'cable_fly', name: 'Cable Crossover', muscle: 'chest', movement: 'chest_iso', tier: 1, equipment: 'cable', axial: 'none' },
 
-  // PULL
-  { id: 'row', name: 'Barbell Row', muscle: 'back', movement: 'horizontal_pull', type: 'compound', secondaryMuscles: { biceps: 0.5 }, tags: ['gym', 'barbell'] },
-  { id: 'db_row', name: 'One-Arm DB Row', muscle: 'back', movement: 'horizontal_pull', type: 'compound', secondaryMuscles: { biceps: 0.5 }, tags: ['home', 'gym', 'dumbbell'] },
-  { id: 'lat_pulldown', name: 'Lat Pulldown', muscle: 'back', movement: 'vertical_pull', type: 'compound', secondaryMuscles: { biceps: 0.6 }, tags: ['gym', 'cable'] },
-  { id: 'pullup', name: 'Pull-Up', muscle: 'back', movement: 'vertical_pull', type: 'compound', secondaryMuscles: { biceps: 0.6 }, tags: ['home', 'gym', 'bodyweight'] },
-  { id: 'seated_row', name: 'Seated Cable Row', muscle: 'back', movement: 'horizontal_pull', type: 'compound', secondaryMuscles: { biceps: 0.5 }, tags: ['gym', 'cable'] },
-  { id: 'face_pull', name: 'Face Pull', muscle: 'back', movement: 'rear_delt', type: 'isolation', tags: ['gym', 'cable'] },
-  { id: 'rear_delt', name: 'Rear Delt Fly', muscle: 'back', movement: 'rear_delt', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
-  { id: 'curl', name: 'DB Bicep Curl', muscle: 'biceps', movement: 'bicep_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
-  { id: 'hammer_curl', name: 'Hammer Curl', muscle: 'biceps', movement: 'bicep_iso', type: 'isolation', tags: ['home', 'gym', 'dumbbell'] },
+  // --- BACK ---
+  { id: 'deadlift', name: 'Barbell Deadlift', muscle: 'back', movement: 'hinge', tier: 3, equipment: 'barbell', axial: 'high' },
+  { id: 'pullup_weighted', name: 'Weighted Pull-Up', muscle: 'back', movement: 'vertical_pull', tier: 3, equipment: 'bodyweight', axial: 'medium' },
+  { id: 'pullup', name: 'Pull-Up', muscle: 'back', movement: 'vertical_pull', tier: 2, equipment: 'bodyweight', axial: 'low' },
+  { id: 'lat_pd_wide', name: 'Wide Grip Lat Pulldown', muscle: 'back', movement: 'vertical_pull', tier: 1, equipment: 'machine', axial: 'none' },
+  { id: 'pendlay_row', name: 'Pendlay Row', muscle: 'back', movement: 'horizontal_pull', tier: 3, equipment: 'barbell', axial: 'high' },
+  { id: 'bb_row', name: 'Barbell Row', muscle: 'back', movement: 'horizontal_pull', tier: 2, equipment: 'barbell', axial: 'medium' },
+  { id: 'db_row', name: 'One-Arm DB Row', muscle: 'back', movement: 'horizontal_pull', tier: 2, equipment: 'dumbbell', axial: 'low' },
+  { id: 'cable_row_v', name: 'Seated V-Bar Row', muscle: 'back', movement: 'horizontal_pull', tier: 1, equipment: 'cable', axial: 'none' },
+  { id: 'face_pull', name: 'Face Pull', muscle: 'back', movement: 'rear_delt', tier: 1, equipment: 'cable', axial: 'none' },
+  { id: 'rear_delt_fly', name: 'Reverse Pec Deck', muscle: 'back', movement: 'rear_delt', tier: 1, equipment: 'machine', axial: 'none' },
 
-  // LEGS
-  { id: 'sq', name: 'Back Squat', muscle: 'legs', movement: 'squat', type: 'compound', secondaryMuscles: { core: 0.3 }, tags: ['gym', 'barbell'] },
-  { id: 'front_sq', name: 'Front Squat', muscle: 'legs', movement: 'squat', type: 'compound', secondaryMuscles: { core: 0.4 }, tags: ['gym', 'barbell'] },
-  { id: 'leg_press', name: 'Leg Press', muscle: 'legs', movement: 'squat', type: 'compound', secondaryMuscles: { core: 0.2 }, tags: ['gym', 'machine'] },
-  { id: 'rdl', name: 'Romanian Deadlift', muscle: 'legs', movement: 'hinge', type: 'compound', secondaryMuscles: { back: 0.4, core: 0.4 }, tags: ['gym', 'home', 'barbell', 'dumbbell'] },
-  { id: 'deadlift', name: 'Deadlift', muscle: 'legs', movement: 'hinge', type: 'compound', secondaryMuscles: { back: 0.5, core: 0.5 }, tags: ['gym', 'barbell'] },
-  { id: 'split_sq', name: 'Bulgarian Split Squat', muscle: 'legs', movement: 'unilateral', type: 'compound', secondaryMuscles: { core: 0.2 }, tags: ['home', 'gym', 'dumbbell'] },
-  { id: 'leg_curl', name: 'Leg Curl', muscle: 'legs', movement: 'hamstring_iso', type: 'isolation', tags: ['gym', 'machine'] },
-  { id: 'leg_ext', name: 'Leg Extension', muscle: 'legs', movement: 'quad_iso', type: 'isolation', tags: ['gym', 'machine'] },
-  { id: 'calf_raise', name: 'Standing Calf Raise', muscle: 'legs', movement: 'calf', type: 'isolation', tags: ['home', 'gym'] },
+  // --- SHOULDERS ---
+  { id: 'ohp_bb', name: 'Standing Barbell Press', muscle: 'shoulders', movement: 'vertical_push', tier: 3, equipment: 'barbell', axial: 'high' },
+  { id: 'z_press', name: 'Z-Press', muscle: 'shoulders', movement: 'vertical_push', tier: 3, equipment: 'barbell', axial: 'high' },
+  { id: 'ohp_db', name: 'Dumbbell Shoulder Press', muscle: 'shoulders', movement: 'vertical_push', tier: 2, equipment: 'dumbbell', axial: 'medium' },
+  { id: 'shoulder_mach', name: 'Machine Shoulder Press', muscle: 'shoulders', movement: 'vertical_push', tier: 1, equipment: 'machine', axial: 'none' },
+  { id: 'lat_raise_db', name: 'DB Lateral Raise', muscle: 'shoulders', movement: 'shoulder_iso', tier: 2, equipment: 'dumbbell', axial: 'none' },
+  { id: 'lat_raise_cable', name: 'Cable Lateral Raise', muscle: 'shoulders', movement: 'shoulder_iso', tier: 1, equipment: 'cable', axial: 'none' },
 
-  // CORE
-  { id: 'plank', name: 'Plank', muscle: 'core', movement: 'core', type: 'isolation', tags: ['home', 'gym', 'bodyweight'] },
-  { id: 'ab_wheel', name: 'Ab Wheel Rollout', muscle: 'core', movement: 'core', type: 'isolation', tags: ['home', 'gym'] },
-  { id: 'cable_crunch', name: 'Cable Crunch', muscle: 'core', movement: 'core', type: 'isolation', tags: ['gym', 'cable'] },
+  // --- LEGS ---
+  { id: 'squat_low', name: 'Low Bar Back Squat', muscle: 'legs', movement: 'squat', tier: 3, equipment: 'barbell', axial: 'high' },
+  { id: 'squat_high', name: 'High Bar Back Squat', muscle: 'legs', movement: 'squat', tier: 2, equipment: 'barbell', axial: 'high' },
+  { id: 'leg_press', name: 'Leg Press', muscle: 'legs', movement: 'squat', tier: 1, equipment: 'machine', axial: 'low' },
+  { id: 'rdl_bb', name: 'Barbell RDL', muscle: 'legs', movement: 'hinge', tier: 3, equipment: 'barbell', axial: 'high' },
+  { id: 'rdl_db', name: 'Dumbbell RDL', muscle: 'legs', movement: 'hinge', tier: 2, equipment: 'dumbbell', axial: 'medium' },
+  { id: 'leg_curl', name: 'Seated Leg Curl', muscle: 'legs', movement: 'hamstring_iso', tier: 1, equipment: 'machine', axial: 'none' },
+  { id: 'leg_ext', name: 'Leg Extension', muscle: 'legs', movement: 'quad_iso', tier: 1, equipment: 'machine', axial: 'none' },
+  { id: 'split_sq_bg', name: 'Bulgarian Split Squat', muscle: 'legs', movement: 'unilateral', tier: 2, equipment: 'dumbbell', axial: 'medium' },
+  { id: 'calf_raise_mach', name: 'Machine Calf Raise', muscle: 'legs', movement: 'calf', tier: 1, equipment: 'machine', axial: 'none' },
+
+  // --- ARMS ---
+  { id: 'curl_bb', name: 'Barbell Bicep Curl', muscle: 'biceps', movement: 'bicep_iso', tier: 3, equipment: 'barbell', axial: 'none' },
+  { id: 'curl_db', name: 'Dumbbell Bicep Curl', muscle: 'biceps', movement: 'bicep_iso', tier: 2, equipment: 'dumbbell', axial: 'none' },
+  { id: 'curl_preacher', name: 'Machine Preacher Curl', muscle: 'biceps', movement: 'bicep_iso', tier: 1, equipment: 'machine', axial: 'none' },
+  { id: 'pushdown_rope', name: 'Tricep Rope Pushdown', muscle: 'triceps', movement: 'tricep_iso', tier: 1, equipment: 'cable', axial: 'none' },
+  { id: 'skull_crusher', name: 'Skull Crusher', muscle: 'triceps', movement: 'tricep_iso', tier: 2, equipment: 'barbell', axial: 'none' },
+  { id: 'tricep_ext_mach', name: 'Machine Tricep Extension', muscle: 'triceps', movement: 'tricep_iso', tier: 1, equipment: 'machine', axial: 'none' },
+
+  // --- CORE ---
+  { id: 'abs_hang', name: 'Hanging Leg Raise', muscle: 'core', movement: 'core', tier: 2, equipment: 'bodyweight', axial: 'low' },
+  { id: 'abs_crunch', name: 'Machine Crunch', muscle: 'core', movement: 'core', tier: 1, equipment: 'machine', axial: 'none' },
 ];
 
-const TEMPLATES = {
-  Push: ['horizontal_push', 'incline_push', 'vertical_push', 'shoulder_iso', 'tricep_iso'],
-  Pull: ['vertical_pull', 'horizontal_pull', 'rear_delt', 'bicep_iso'],
-  Legs: ['squat', 'hinge', 'unilateral', 'hamstring_iso', 'calf', 'core'],
-  Upper: ['horizontal_push', 'horizontal_pull', 'vertical_push', 'vertical_pull', 'bicep_iso', 'tricep_iso'],
-  Lower: ['squat', 'hinge', 'unilateral', 'calf', 'core'],
-  'Full Body': ['squat', 'horizontal_push', 'horizontal_pull', 'hinge', 'vertical_push', 'bicep_iso'],
-  'Full Body Heavy': ['squat', 'hinge', 'horizontal_push', 'horizontal_pull', 'vertical_push', 'vertical_pull'],
+const TARGET_MOVEMENTS = {
+  push: ['horizontal_push', 'incline_push', 'vertical_push', 'shoulder_iso', 'tricep_iso'],
+  pull: ['vertical_pull', 'horizontal_pull', 'rear_delt', 'bicep_iso'],
+  legs: ['squat', 'hinge', 'unilateral', 'hamstring_iso', 'quad_iso', 'calf'],
+  upper: ['horizontal_push', 'horizontal_pull', 'vertical_push', 'vertical_pull', 'bicep_iso', 'tricep_iso'],
+  lower: ['squat', 'hinge', 'unilateral', 'calf'],
+  full: ['squat', 'horizontal_push', 'horizontal_pull', 'hinge', 'vertical_push', 'bicep_iso']
 };
 
+function scaleSets(baseSets, level) {
+  const l = String(level).toLowerCase();
+  if (l.includes('beginner')) return Math.max(1, Math.floor(baseSets * 0.8));
+  if (l.includes('advanced')) return Math.ceil(baseSets * 1.2);
+  return Math.round(baseSets * 1.0);
+}
+
 function getRuleSet(user) {
-  const goalKey = String(user.goal || 'hypertrophy').toLowerCase();
+  const state = user.fatigueState || {};
+  const weightReached = user.current_weight && user.target_weight && (Number(user.current_weight) <= Number(user.target_weight));
+  if (weightReached) state.stableWeightDays = (state.stableWeightDays || 0) + 1;
+  else state.stableWeightDays = 0;
+  
+  const isMaintenance = state.stableWeightDays >= 7;
+  const goalKey = isMaintenance ? 'maintenance' : String(user.goal || 'hypertrophy').toLowerCase();
   const strategy = STRATEGIES[goalKey] || STRATEGIES.hypertrophy;
   const level = String(user.experienceLevel || 'Beginner').toLowerCase();
 
+  let setsTarget = scaleSets(level.includes('advanced') ? 4 : 3, level);
+  if (isMaintenance) setsTarget = Math.max(1, Math.floor(setsTarget * 0.9));
+
+  // Periodization Multipliers with forced UI distinction
+  let blockMultiplier = 1.0;
+  const week = state.blockWeek || 1;
+  if (week === 1) blockMultiplier = 0.80; // Acclimation
+  else if (week === 3) blockMultiplier = 1.15; // Peak
+  else if (week === 4) blockMultiplier = 0.6; // Deload
+
+  let finalMultiplier = blockMultiplier;
+  if (state.sessionsSinceDeload === 1) finalMultiplier *= 0.7;
+  if (state.coldStartSessionsRemaining > 0) finalMultiplier *= 0.75; 
+
+  const finalSets = (week === 1) ? Math.floor(setsTarget * finalMultiplier) : Math.round(setsTarget * finalMultiplier);
+
   return {
-    strategy,
+    strategy, isMaintenance, blockWeek: week,
+    isReentry: state.sessionsSinceDeload === 1,
+    isColdStart: !!state.coldStartSessionsRemaining,
+    bioPenalty: !!state.bioPenaltyPulse,
     repTarget: [Math.round(8 * strategy.repBias), Math.round(12 * strategy.repBias)],
-    setsTarget: level.includes('advanced') ? 4 : 3,
+    setsTarget: Math.max(1, finalSets),
     restMultiplier: strategy.restBias,
     exerciseCount: level.includes('advanced') ? 6 : level.includes('intermediate') ? 5 : 4
   };
 }
 
-function buildDayExercises(dayType, trainingFocus, equipment, sessionTime, ruleSet, fatigueState = null) {
-  const dt = Object.keys(TEMPLATES).find(k => k.toLowerCase() === String(dayType).toLowerCase()) || 'Full Body';
-  const template = TEMPLATES[dt] || TEMPLATES['Full Body'];
-  
-  // sessionTime rough heuristic: ~10 mins per exercise + rest
-  const timeLimit = Math.max(3, Math.floor(sessionTime / 12)); 
-  const targetCount = Math.min(ruleSet.exerciseCount, template.length, timeLimit);
-  
+function scoreExercises(candidates, ruleSet, fatigueState, intensityType, experienceLevel, weekAxialCount) {
+    const level = String(experienceLevel).toLowerCase();
+    const rules = INTENSITY_MAP[intensityType] || INTENSITY_MAP['moderate'];
+
+    return candidates.map(ex => {
+        let score = 50;
+        const usage = fatigueState?.usageHistory?.[ex.id] || { sessionsAgo: 99, consecutive: 0 };
+        
+        // 1. Tier Capping
+        const maxLevelTier = level.includes('advanced') ? 3 : level.includes('intermediate') ? 2 : 1;
+        if (ex.tier > maxLevelTier) score -= 100;
+        
+        // 2. Fatigue Hard Gating
+        const mFatigue = fatigueState?.muscles?.[ex.muscle]?.fatigue || 0;
+        const fatigueThreshold = level.includes('beginner') ? 0.80 : 0.85;
+        if (ex.tier === 3 && mFatigue > fatigueThreshold) score -= 150; 
+
+        // 3. Axial Safety
+        if (level.includes('beginner')) {
+            if (ex.axial === 'high' && weekAxialCount.heavy >= 2) score -= 80;
+            if (ex.axial !== 'none' && weekAxialCount.total >= 3) score -= 60;
+        }
+
+        // 4. Wave Bias
+        if (intensityType === 'light') { if (ex.tier === 1) score += 25; if (ex.tier === 3) score -= 25; }
+        else if (intensityType === 'heavy') { if (ex.tier === 3) score += 25; if (ex.tier === 1) score -= 15; }
+
+        // 5. Variety & Platinum Decay
+        if (usage.sessionsAgo > 5) score += 10;
+        else if (usage.sessionsAgo === 1) score -= (10 * usage.consecutive); 
+        if (fatigueState?.pendingSpikePenalty) { if (ex.tier === 1) score += 20; if (ex.tier === 3) score -= 30; }
+
+        score += (Math.random() * 5);
+        return { ...ex, finalScore: score };
+    }).sort((a,b) => b.finalScore - a.finalScore);
+}
+
+function buildDayExercises(dayType, equipment, ruleSet, fatigueState, intensityType = 'moderate', experienceLevel = 'intermediate', weekAxialCount = { heavy: 0, total: 0 }) {
+  const movements = TARGET_MOVEMENTS[String(dayType).toLowerCase()] || TARGET_MOVEMENTS['full'];
+  const targetCount = Math.min(ruleSet.exerciseCount, movements.length);
   const selected = [];
-  const eq = String(equipment || 'gym').toLowerCase();
-  
+
   for (let i = 0; i < targetCount; i++) {
-    const movement = template[i % template.length]; // cycle if needed
-    
+    const movement = movements[i];
     let candidates = EXERCISES.filter(e => e.movement === movement);
     if (!candidates.length) continue;
-    
-    if (eq !== 'gym') {
-      const specialized = candidates.filter(e => e.tags.includes(eq));
-      if (specialized.length > 0) candidates = specialized;
-    }
-    
-    const ex = candidates[0]; 
-    
-    // DELOAD logic: Cap sets at 2 and reduce reps by 30%
-    let sets = ruleSet.setsTarget;
-    const isDeload = fatigueState && fatigueState.isDeloading;
-    
-    if (isDeload) {
-      sets = 2;
-    } else if (fatigueState && fatigueState.muscles) {
-        // Fatigue-adjusted volume with clamped floor
-        const mFatigue = fatigueState.muscles[ex.muscle]?.fatigue || 0;
-        if (mFatigue > 0.4) {
-           const volumeFactor = Math.max(0.6, Math.min(1.0, 1 - mFatigue * 0.5));
-           sets = Math.max(2, Math.round(sets * volumeFactor));
-        }
-    }
 
-    // Capped Rep Scaling: Ensure usability
-    const rMin = clamp(Math.round(ruleSet.repTarget[0] * (isDeload ? 0.7 : 1.0)), 3, 15);
-    const rMax = clamp(Math.round(ruleSet.repTarget[1] * (isDeload ? 0.7 : 1.0)), 5, 20);
+    const scored = scoreExercises(candidates, ruleSet, fatigueState, intensityType, experienceLevel, weekAxialCount);
+    const ex = scored[0];
+    if (!ex) continue;
 
-    const muscleGroup = normalizeMuscle(ex.muscle);
-    const secondaryMuscles = {};
-    Object.keys(ex.secondaryMuscles || {}).forEach(sm => {
-        secondaryMuscles[normalizeMuscle(sm)] = ex.secondaryMuscles[sm];
-    });
+    if (ex.axial === 'high') weekAxialCount.heavy++;
+    if (ex.axial !== 'none') weekAxialCount.total++;
 
+    const intensityRules = INTENSITY_MAP[intensityType] || INTENSITY_MAP['moderate'];
     selected.push({
-      id: ex.id,
-      name: ex.name,
-      muscleGroup: muscleGroup,
-      secondaryMuscles: secondaryMuscles,
-      isCompound: ex.type === 'compound',
-      targetSets: sets,
-      repRange: [rMin, rMax],
-      targetWeight: ex.type === 'compound' ? 40 : 15 
+      id: ex.id, name: ex.name, muscleGroup: normalizeMuscle(ex.muscle),
+      tier: ex.tier, targetSets: ruleSet.setsTarget, repRange: ruleSet.repTarget, intensityNote: intensityRules.focus.toUpperCase()
     });
   }
-  
   return selected;
 }
 
-// ─────────────────────────────────────────
-// ADD THIS HELPER
-// ─────────────────────────────────────────
-function mapDayType(type) {
-  switch (String(type).toLowerCase()) {
-    case 'push': return 'Push';
-    case 'pull': return 'Pull';
-    case 'legs': return 'Legs';
-    case 'upper': return 'Upper';
-    case 'lower': return 'Lower';
-    case 'full': return 'Full Body';
-    default: return 'Full Body';
-  }
+function getSubstitute(exerciseId, equipment, fatigueState, experienceLevel = 'intermediate') {
+    const current = EXERCISES.find(e => e.id === exerciseId);
+    if (!current) return null;
+    
+    const candidates = EXERCISES.filter(e => e.movement === current.movement && e.id !== exerciseId);
+    if (!candidates.length) return null;
+
+    const dummyRules = { exerciseCount: 1, setsTarget: 3, repTarget: [8, 12] };
+    const scored = scoreExercises(candidates, dummyRules, fatigueState, 'moderate', experienceLevel, { heavy: 0, total: 0 });
+    const ex = scored[0];
+
+    return ex ? {
+      id: ex.id, name: ex.name, muscleGroup: normalizeMuscle(ex.muscle),
+      tier: ex.tier, targetSets: 3, repRange: [8, 12], intensityNote: 'MODERATE'
+    } : null;
 }
 
-// ─────────────────────────────────────────
-// 🔥 ONLY CHANGE: generateRoutine
-// ─────────────────────────────────────────
-
 function generateRoutine(user) {
-  const trainingFocus = user.trainingFocus || 'Hypertrophy';
-  const equipment = user.equipment || 'Gym';
-  const sessionTime = Number(user.sessionTime) || 45;
-  const ruleSet = getRuleSet(user);
-
   const fatigueState = getSafeState(user);
-  const adaptiveWeek = buildAdaptiveWeek(user, fatigueState);
-  
-  // ── MPC-Lite: intercept Day 0 decision if confidence allows ──────────────  
-  // Pull the last 2–3 scheduled day types from recent logs for MPC overlap penalty
-  // Logs store dayName as 'PUSH Day', 'PULL Day' etc — parse back to 'Push', 'Pull'
-  const recentDays = (user.workoutLogs || [])
-    .slice(-3)
-    .map(log => {
-      if (!log.dayName) return null;
-      const raw = String(log.dayName).replace(/\s*day\s*/i, '').trim().toLowerCase();
-      // Title-case to match DAY_MUSCLES keys: 'push' -> 'Push', 'full body' -> 'Full Body'
-      return raw.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    })
-    .filter(Boolean);
+  const ruleSet = getRuleSet(user);
+  const { findBestTemplate } = require('./constants/templates');
+  const { getIntensityForDay } = require('./constants/pacing');
 
-  const mpcDecision = mpcChooseDay(user, fatigueState, recentDays);
-  let mpcEnabled = false;
+  const template = findBestTemplate(Number(user.daysPerWeek) || 3, user.goal, user.experienceLevel);
+  const weekLayout = buildAdaptiveWeek(user, fatigueState, template);
+  let lastWorkoutType = null;
+  let weekAxialCount = { heavy: 0, total: 0 };
 
-  const { DAY_MUSCLES, normalizeMuscle } = require('./constants/muscles');
+  const routine = weekLayout.map((day, idx) => {
+    if (day.isRest) { lastWorkoutType = 'rest'; return { dayName: 'Rest Day', isRest: true, exercises: [] }; }
 
-  if (mpcDecision && adaptiveWeek.length > 0) {
-    const firstWorkoutIdx = adaptiveWeek.findIndex(d => !d.isRest);
-    if (firstWorkoutIdx !== -1 && adaptiveWeek[firstWorkoutIdx].dayType !== mpcDecision) {
-      // Conflict guard 1: Check against PREVIOUS session (from logs)
-      const mpcKey = String(mpcDecision).toLowerCase();
-      const mpcMusclesList = (DAY_MUSCLES[mpcKey] || []).map(normalizeMuscle);
-      const mpcMuscles = new Set(mpcMusclesList);
-
-      const lastSessionType = recentDays.length > 0 ? String(recentDays[recentDays.length - 1]).toLowerCase() : null;
-      const prevMuscles = lastSessionType ? (DAY_MUSCLES[lastSessionType] || []).map(normalizeMuscle) : [];
-      const pastConflict = prevMuscles.some(m => mpcMuscles.has(m));
-
-      // Conflict guard 2: Check against NEXT session in same week
-      const nextWorkoutIdx = adaptiveWeek.findIndex((d, i) => i > firstWorkoutIdx && !d.isRest);
-      const nextKey = nextWorkoutIdx !== -1 ? String(adaptiveWeek[nextWorkoutIdx].dayType).toLowerCase() : null;
-      const nextMuscles = nextKey ? (DAY_MUSCLES[nextKey] || []).map(normalizeMuscle) : [];
-      const futureConflict = nextMuscles.some(m => mpcMuscles.has(m));
-
-      if (!pastConflict && !futureConflict) {
-        adaptiveWeek[firstWorkoutIdx].dayType = mpcDecision;
-        adaptiveWeek[firstWorkoutIdx].reason = 'MPC-Lite Optimized Placement';
-        mpcEnabled = true;
-      }
-    }
-  }
-
-  const week = adaptiveWeek.map(day => {
-    if (day.isRest) {
-      return {
-        dayName: 'Rest Day',
-        isRest: true,
-        exercises: [],
-        reason: day.reason
-      };
+    let intensity = getIntensityForDay(idx, Number(user.daysPerWeek) === 6, lastWorkoutType, day.dayType);
+    if (ruleSet.bioPenalty || fatigueState.pendingSpikePenalty || ruleSet.isReentry || ruleSet.isColdStart || ruleSet.blockWeek === 4) {
+        if (intensity === 'heavy') intensity = 'moderate';
+        else if (intensity === 'moderate') intensity = 'light';
     }
 
-    const exercises = buildDayExercises(
-      mapDayType(day.dayType),
-      trainingFocus,
-      equipment,
-      sessionTime,
-      ruleSet,
-      fatigueState
-    );
-
-    return {
-      dayName: `${day.dayType.toUpperCase()} Day`,
-      isRest: false,
-      exercises,
-      reason: day.reason
-    };
+    const exercises = buildDayExercises(day.dayType, user.equipment, ruleSet, fatigueState, intensity, user.experienceLevel, weekAxialCount);
+    lastWorkoutType = day.dayType;
+    return { dayName: `${day.dayType.toUpperCase()} Day`, isRest: false, exercises, reason: `Block ${ruleSet.blockWeek} | ${intensity.toUpperCase()}` };
   });
 
-  return {
-    days: week,
-    splitType: 'adaptive',
-    finalDays: week.filter(d => !d.isRest).length,
-    adjustments: mpcEnabled
-      ? ['Adaptive scheduling enabled', 'MPC-Lite: Optimal path selected']
-      : ['Adaptive scheduling enabled'],
-    mpcEnabled,
-    generatedAt: new Date().toISOString(),
-    routineId: `adaptive_${Date.now()}`
-  };
+  return { days: routine, splitType: template.id, blockWeek: ruleSet.blockWeek, generatedAt: new Date().toISOString() };
 }
 
 module.exports = {
-  generateRoutine,
-  buildDayExercises,
-  getRuleSet,
-  initState,
-  getSafeState,
-  applyWorkout,
-  recover,
-  getReadiness
+  generateRoutine, getSubstitute, getRuleSet, initState, getSafeState, applyWorkout, recover, getReadiness
 };

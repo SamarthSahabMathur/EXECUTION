@@ -1,74 +1,62 @@
 'use strict';
 
-const { generateRoutine, applyWorkout, recover, initState, getSafeState } = require('./workoutEngine');
+const { generateRoutine, applyWorkout, recover, getSubstitute } = require('./workoutEngine');
+const { getReadinessLabel, applyBioFeedback } = require('./fatigueEngine');
 
-function runLongTermPlacementTest(days = 60, daysPerWeek = 5) {
-    let mockUser = {
-        name: 'Simulated User',
-        goal: 'hypertrophy',
-        experienceLevel: 'Intermediate',
-        daysPerWeek: daysPerWeek,
-        trainingFocus: 'Hypertrophy',
-        equipment: 'Gym',
-        sessionTime: 60,
-        fatigueState: initState(), 
-        workoutLogs: []
-    };
+async function runSimulation() {
+  console.log("\n🚀 STARTING ELITE Tier (v1.0) FULL-STACK COACH VERIFICATION");
+  console.log("---------------------------------------------------------");
 
-    console.log(`\n🚀 STARTING ${days}-DAY PLACEMENT SIMULATION (Goal: ${daysPerWeek} days/week)`);
-    console.log('------------------------------------------------------------');
+  let user = {
+    id: 'sim_user_full_stack',
+    goal: 'hypertrophy',
+    experienceLevel: 'Intermediate', 
+    daysPerWeek: 4,
+    equipment: 'Gym',
+    current_weight: 90,
+    target_weight: 85,
+    fatigueState: null
+  };
 
-    let history = []; 
+  // 1. TEST MACRO-CYCLE WAVE (Week 1 vs Week 2)
+  console.log("\n[TEST] 4-Week Block Periodization Check:");
+  
+  // Week 1 (Acclimation - 0.85x volume)
+  let routineW1 = generateRoutine(user);
+  let volW1 = routineW1.days.find(d => !d.isRest).exercises[0].targetSets;
+  console.log(`- Week 1 (Acclimation) Volume: ${volW1} sets`);
 
-    for (let day = 0; day < days; day++) {
-        const routine = generateRoutine(mockUser);
-        const today = routine.days[0]; 
+  // Force Week 2 Transition (Manual state bump for sim)
+  user.fatigueState = user.fatigueState || {};
+  user.fatigueState.blockWeek = 2; 
+  let routineW2 = generateRoutine(user);
+  let volW2 = routineW2.days.find(d => !d.isRest).exercises[0].targetSets;
+  console.log(`- Week 2 (Base) Volume: ${volW2} sets`);
 
-        const dayChar = today.isRest ? 'R' : 'W';
-        history.push(dayChar);
+  // 2. TEST BIO-FEEDBACK OVERRIDE
+  console.log("\n[TEST] Bio-Feedback Readiness Override:");
+  
+  // Standard session
+  let standardRoutine = generateRoutine(user);
+  let standardInt = standardRoutine.days.find(d => !d.isRest).reason;
+  
+  // Apply "Terrible Night's Sleep"
+  user.fatigueState = applyBioFeedback(user.fatigueState, { sleep: 1, stress: 5, soreness: 4 });
+  let penalizedRoutine = generateRoutine(user);
+  let penalizedReason = penalizedRoutine.days.find(d => !d.isRest).reason;
+  
+  console.log(`- Standard Session: ${standardInt}`);
+  console.log(`- Bio-Penalty Session: ${penalizedReason}`);
 
-        if (!today.isRest) {
-            // Corrected call signature: state, exercises, rpeMap
-            mockUser.fatigueState = applyWorkout(mockUser.fatigueState, today.exercises);
-            mockUser.workoutLogs.push({
-                date: new Date(Date.now() + day * 24 * 60 * 60 * 1000).toISOString(),
-                dayName: today.dayName,
-                exercises: today.exercises
-            });
-        }
+  // 3. TEST LIVE SUBSTITUTION
+  console.log("\n[TEST] Live Substitution Logic:");
+  const sub = getSubstitute('bench_bb', 'Gym', user.fatigueState, 'Intermediate');
+  if (sub) {
+      console.log(`- Substitute for Barbell Bench: ${sub.name} (Tier ${sub.tier})`);
+  }
 
-        mockUser.fatigueState = recover(mockUser.fatigueState);
-
-        // Log weekly chunk every 7 days for readability
-        if ((day + 1) % 7 === 0) {
-            const weekStr = history.slice(-7).join(' ');
-            const totalWork = history.slice(-7).filter(c => c === 'W').length;
-            console.log(`Day ${(day + 1).toString().padStart(2, ' ')} | [${weekStr}] | Week Volume: ${totalWork} sessions`);
-        }
-    }
-
-    console.log('------------------------------------------------------------');
-    const totalW = history.filter(c => c === 'W').length;
-    console.log(`TOTALS: Workouts=${totalW}, Rests=${history.length - totalW}`);
-    console.log(`AVG FREQUENCY: ${(totalW / (days / 7)).toFixed(1)} days/week`);
-    
-    // Check for clumping (consecutive rests)
-    let maxConsecutiveRest = 0;
-    let currentConsecutiveRest = 0;
-    history.forEach(d => {
-        if (d === 'R') {
-            currentConsecutiveRest++;
-            if (currentConsecutiveRest > maxConsecutiveRest) maxConsecutiveRest = currentConsecutiveRest;
-        } else {
-            currentConsecutiveRest = 0;
-        }
-    });
-    console.log(`MAX CONSECUTIVE RESTS: ${maxConsecutiveRest}`);
+  console.log("\n---------------------------------------------------------");
+  console.log("Elite Full-Stack Coach v1.0 Verification Complete.\n");
 }
 
-// Check if running directly
-if (require.main === module) {
-    runLongTermPlacementTest(60, 5);
-}
-
-module.exports = { runLongTermPlacementTest };
+runSimulation();

@@ -14,7 +14,7 @@ const INTERFERENCE_MATRIX = {
   },
   back: {
     biceps:    0.40, // Elbow flexor involvement in rows/pulls
-    shoulders: 0.20, // Rear delt overlap
+    shoulders: 0.30, // Calibrated: Significant rear delt overlap (Phase 16)
     core:      0.15, // Spinal stability cost
   },
   shoulders: {
@@ -23,7 +23,11 @@ const INTERFERENCE_MATRIX = {
   },
   legs: {
     core:      0.25, // High systemic and stabilization cost
-    back:      0.15, // Erector spinae tax on squats/deadlifts
+    back:      0.25, // Calibrated: Heavy spinal load in squats/deadlifts
+    cns:       0.50, // Calibrated: Neurological tax of heavy leg compounds (Phase 17)
+  },
+  upper: {
+    systemic:  0.35, // TORSO volume tax (Phase 17)
   },
   biceps: {
     back:      0.05, // Minimal (mostly isolation)

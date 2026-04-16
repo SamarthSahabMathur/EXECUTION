@@ -8,7 +8,7 @@
  */
 
 const MUSCLES = [
-  'chest', 'back', 'shoulders', 'biceps', 'triceps', 'legs', 'core'
+  'chest', 'back', 'shoulders', 'biceps', 'triceps', 'legs', 'core', 'cns'
 ];
 
 const DAY_MUSCLES = {
@@ -17,7 +17,14 @@ const DAY_MUSCLES = {
   legs: ['legs'],
   upper: ['chest', 'back', 'shoulders', 'triceps', 'biceps'],
   lower: ['legs'],
-  full: ['chest', 'back', 'shoulders', 'legs', 'core']
+  full: ['chest', 'back', 'shoulders', 'legs', 'core'],
+  // Body Part Split Mapping
+  chest: ['chest'],
+  back: ['back'],
+  shoulders: ['shoulders'],
+  arms: ['biceps', 'triceps'],
+  biceps: ['biceps'],
+  triceps: ['triceps']
 };
 
 /**
