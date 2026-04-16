@@ -109,13 +109,16 @@ app.use(compression({ threshold: 1024 }));
 app.use(cors());
 app.use(express.json());
 
+// TRUST PROXY: Mandatory for rate-limiting on Render/Cloudflare/IPv6
+app.set('trust proxy', 1);
+
 // ── 4. DEFENSIVE RATE LIMITING ──────────────────────────────────────────────
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
   standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => (req.headers['x-forwarded-for'] || req.ip)
+  legacyHeaders: false
+  // Removed custom keyGenerator to let ERL handle IPv6 correctly via trust proxy
 });
 
 const debugLimiter = rateLimit({
@@ -174,6 +177,10 @@ app.use('/debug/static', express.static(__dirname + '/static'));
 app.get('/api/debug/simulate/:mode', simulateCoach);
 
 const { analyzePlateau } = require('./coachEngine');
+
+// Initialize the API Router early to avoid reference errors
+const api = express.Router();
+app.use('/api', api);
 
 // Phase 7 Strategy Routes (User-Facing)
 app.get('/api/coach/status', async (req, res) => {
@@ -684,7 +691,7 @@ app.get('/metrics', (req, res) => {
   res.json({ totalRequests, memory: process.memoryUsage().heapUsed });
 });
 
-const api = express.Router();
+// Existing API Routes below
 
 // ─── POST /user/setup ─────────────────────────────────────────────────────────
 
@@ -751,7 +758,7 @@ api.post('/user/setup', async (req, res) => {
 
 // ─── GET /workout/today ───────────────────────────────────────────────────────
 
-api.get('/workout/today', async (req, res) => {
+app.get('/workout/today', async (req, res) => {
   try {
     const user = await getSingletonUser();
     if (!user || !user.profileComplete || !user.routine || !user.routine.length) {
@@ -1389,7 +1396,7 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.use('/api', api);
+// Server start logic below
 
 // ── MongoDB Atlas + Render free-tier hardened connection ──────────────────────
 // - serverSelectionTimeoutMS: don't hang forever waiting for Atlas
