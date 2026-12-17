@@ -59,6 +59,10 @@ import { NutritionHistoryScreen } from './src/components/NutritionHistoryScreen'
 import { supabase } from './src/utils/supabase';
 import { AuthModal } from './src/components/AuthModal';
 import { getNextSet, getExecutionScore, getExecutionScoreBreakdown, getCoachingInsight, ExecutionPayload, ProgressionMode } from './src/utils/coach';
+import { suggestNextWorkout, orderRoutinesForSplit } from './src/utils/routineCoach';
+import { generateWeeklyCoachReport } from './src/utils/weeklyReport';
+import SuggestedWorkoutCard from './src/components/ui/SuggestedWorkoutCard';
+import WeeklyCoachReportCard from './src/components/ui/WeeklyCoachReportCard';
 import {
   getCachedUserId,
   invalidateUserCache,
@@ -869,6 +873,8 @@ function ExecutionApp() {
                     type: st.set_type || 'N',
                     ...(st.duration_sec != null ? { duration: st.duration_sec } : {}),
                     ...(st.assistance_weight != null ? { assistanceWeight: st.assistance_weight } : {}),
+                    ...(st.rir != null ? { rir: st.rir } : {}),
+                    ...(st.rpe != null ? { rpe: st.rpe } : {}),
                 });
             });
 
@@ -877,6 +883,7 @@ function ExecutionApp() {
                 name: s.name || 'Workout',
                 date: new Date(s.date).getTime(),
                 fatigue: s.fatigue,
+                ...(typeof s.sleep_hours === 'number' ? { sleepHours: s.sleep_hours } : {}),
                 notes: s.notes,
                 exercises: Object.entries(exercisesMap).map(([name, sArr], idx) => {
                     const cleanName = name.charAt(0).toUpperCase() + name.slice(1);
@@ -921,10 +928,11 @@ function ExecutionApp() {
         if (error) throw error;
         if (!data) return;
 
-        const cloudRoutines = data.map(r => ({
+        const cloudRoutines: Routine[] = data.map(r => ({
             id: r.id,
             name: r.name,
-            plannedExercises: r.planned_exercises
+            plannedExercises: r.planned_exercises,
+            ...(typeof r.sequence_order === 'number' ? { sequenceOrder: r.sequence_order } : {}),
         }));
 
         setState(prev => {
@@ -932,7 +940,7 @@ function ExecutionApp() {
             cloudRoutines.forEach(cr => {
                 if (!merged.find(mr => mr.id === cr.id)) merged.push(cr);
             });
-            return { ...prev, routines: merged };
+            return { ...prev, routines: orderRoutinesForSplit(merged) };
         });
     } catch (e) {
         console.warn('[Sync] Routine fetch failed:', e);
@@ -1433,6 +1441,34 @@ function ExecutionApp() {
         {/* ── WEIGHT CARD ────────────────────────────────────────── */}
         {renderWeightCard()}
 
+        {/* ── SUGGESTED NEXT WORKOUT COACH CARD ──────────────────── */}
+        {!activeWorkoutExists && (() => {
+          const todayKey = getLocalISODate();
+          const isRestToday = Boolean(state.restDays?.[todayKey]);
+          const nextSuggestion = suggestNextWorkout({
+            routines: state.routines,
+            history: state.history,
+            restDays: state.restDays,
+          });
+          return (
+            <SuggestedWorkoutCard
+              suggestion={nextSuggestion}
+              isRestDayToday={isRestToday}
+              onToggleRestDay={() =>
+                setState((p) => ({
+                  ...p,
+                  restDays: { ...(p.restDays || {}), [todayKey]: !p.restDays?.[todayKey] },
+                }))
+              }
+              onOpenRoutines={() => setView('ROUTINE_BUILDER')}
+              onStartRoutine={(routine) => {
+                setPendingStart({ name: routine.name, routine });
+                setShowFatigueModal(true);
+              }}
+            />
+          );
+        })()}
+
         {/* ── RESUME WORKOUT CARD ────────────────────────────────── */}
         {activeWorkoutExists && (
           <View style={hStyles.resumeCard}>
@@ -1647,6 +1683,17 @@ function ExecutionApp() {
           showsVerticalScrollIndicator={false}
         >
           <StreakCalendar workoutHistory={state.history} style={{ marginBottom: 16 }} />
+
+          <WeeklyCoachReportCard
+            report={generateWeeklyCoachReport({
+              history: state.history,
+              nutritionLogs: state.nutritionLogs || {},
+              weightLogs: state.weightLogs || [],
+              restDays: state.restDays,
+              routines: state.routines,
+              userGoals: state.userGoals,
+            })}
+          />
 
           {state.history.length === 0 ? (
             <View style={{ alignItems: 'center', paddingTop: 60 }}>
@@ -2628,6 +2675,10 @@ function ExecutionApp() {
               onDelete={(id) => {
                 setState(p => ({ ...p, routines: p.routines.filter(x => x.id !== id) }));
                 syncDeleteRoutine(id);
+              }}
+              onReorder={(nextRoutines) => {
+                setState(p => ({ ...p, routines: nextRoutines }));
+                nextRoutines.forEach(r => syncRoutine(r));
               }}
               onCreateNew={() => {
                 setEditingRoutineId(null);

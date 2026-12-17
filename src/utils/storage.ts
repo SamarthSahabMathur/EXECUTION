@@ -56,6 +56,8 @@ export interface WorkoutSet {
   duration?: number; // seconds for duration-based exercises
   assistanceWeight?: number; // kg assistance for assisted bodyweight exercises
   distance?: number; // distance tracking
+  rir?: number; // optional Reps in Reserve (0, 1, 2, 3, 4+)
+  rpe?: number; // optional Rate of Perceived Exertion (derived or entered)
 }
 
 export interface PlannedSet {
@@ -108,6 +110,7 @@ export interface Routine {
   name: string;
   plannedExercises: string[]; // array of canonical exercise names
   plannedDetails?: PlannedExercise[];
+  sequenceOrder?: number; // explicit cyclic split position if reordered by user
 }
 
 export interface PersonalBestEntry {
@@ -379,6 +382,7 @@ export const saveSessionToSupabase = async (session: WorkoutDay) => {
     let totalVol = 0;
     let maxWeight = 0;
     
+    const setsWithRirPayload: any[] = [];
     const setsPayload: any[] = [];
     const baseSetsPayload: any[] = [];
     
@@ -399,7 +403,7 @@ export const saveSessionToSupabase = async (session: WorkoutDay) => {
                    weight: set.weight
                 });
 
-                setsPayload.push({
+                const coreExtended = {
                    session_id: sessionId,
                    user_id: userId,
                    exercise: cleanName,
@@ -408,12 +412,18 @@ export const saveSessionToSupabase = async (session: WorkoutDay) => {
                    set_type: set.type || 'N',
                    duration_sec: set.duration ?? null,
                    assistance_weight: set.assistanceWeight ?? null,
+                };
+                setsPayload.push(coreExtended);
+                setsWithRirPayload.push({
+                   ...coreExtended,
+                   rir: set.rir ?? null,
+                   rpe: set.rpe ?? null,
                 });
             }
         });
     });
 
-    const sessionPayload = {
+    const baseSessionPayload = {
         id: sessionId,
         user_id: userId,
         date: new Date(session.date).toISOString(), // Postgres robust timestamp mapping
@@ -424,24 +434,44 @@ export const saveSessionToSupabase = async (session: WorkoutDay) => {
         fatigue: session.fatigue || 5,
         notes: session.notes || ''
     };
+    const sessionPayload =
+      typeof session.sleepHours === 'number'
+        ? { ...baseSessionPayload, sleep_hours: session.sleepHours }
+        : baseSessionPayload;
 
-    // Upsert session
+    // Upsert session (with PGRST204 fallback if sleep_hours column not migrated yet)
     const { error: sessionErr } = await supabase
         .from('workout_sessions')
         .upsert(sessionPayload);
         
-    if (sessionErr) throw sessionErr;
+    if (sessionErr) {
+        if (sessionErr.code === 'PGRST204' || sessionErr.message?.includes('sleep_hours')) {
+            const { error: fallbackSesErr } = await supabase
+                .from('workout_sessions')
+                .upsert(baseSessionPayload);
+            if (fallbackSesErr) throw fallbackSesErr;
+        } else {
+            throw sessionErr;
+        }
+    }
 
     if (setsPayload.length > 0) {
         const { error: delErr } = await supabase.from('workout_sets').delete().eq('session_id', sessionId);
         if (delErr) throw delErr;
-        const { error: setsErr } = await supabase.from('workout_sets').insert(setsPayload);
-        if (setsErr) {
-            if (setsErr.code === 'PGRST204' || setsErr.message?.includes('set_type') || setsErr.message?.includes('duration_sec')) {
-                const { error: fallbackErr } = await supabase.from('workout_sets').insert(baseSetsPayload);
-                if (fallbackErr) throw fallbackErr;
+        const { error: rirErr } = await supabase.from('workout_sets').insert(setsWithRirPayload);
+        if (rirErr) {
+            if (rirErr.code === 'PGRST204' || rirErr.message?.includes('rir') || rirErr.message?.includes('rpe') || rirErr.message?.includes('set_type') || rirErr.message?.includes('duration_sec')) {
+                const { error: setsErr } = await supabase.from('workout_sets').insert(setsPayload);
+                if (setsErr) {
+                    if (setsErr.code === 'PGRST204' || setsErr.message?.includes('set_type') || setsErr.message?.includes('duration_sec')) {
+                        const { error: fallbackErr } = await supabase.from('workout_sets').insert(baseSetsPayload);
+                        if (fallbackErr) throw fallbackErr;
+                    } else {
+                        throw setsErr;
+                    }
+                }
             } else {
-                throw setsErr;
+                throw rirErr;
             }
         }
     }

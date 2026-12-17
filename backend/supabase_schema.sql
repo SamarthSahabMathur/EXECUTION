@@ -74,6 +74,7 @@ create table if not exists workout_sessions (
   total_volume decimal default 0,
   max_weight decimal default 0,
   fatigue int,
+  sleep_hours decimal,
   notes text
 );
 create index if not exists idx_ses_user_date on workout_sessions(user_id, date desc);
@@ -89,6 +90,11 @@ create table if not exists workout_sets (
   exercise text not null,
   reps int not null,
   weight decimal not null,
+  set_type text default 'N',
+  duration_sec int,
+  assistance_weight decimal,
+  rir decimal,
+  rpe decimal,
   created_at timestamp default now()
 );
 create index if not exists idx_sets_auto_prog on workout_sets(user_id, exercise, created_at desc);
@@ -132,6 +138,7 @@ create table if not exists routines (
   user_id uuid references auth.users(id) on delete cascade not null,
   name text not null,
   planned_exercises text[] not null, -- Array of exercise IDs/Names
+  sequence_order integer,
   created_at timestamp with time zone default now()
 );
 

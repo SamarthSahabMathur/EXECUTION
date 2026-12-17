@@ -17,6 +17,7 @@ import {
   getExerciseMeta,
   computeExerciseSessionMetrics,
 } from '../utils/storage';
+import { analyzeExercisePerformance } from '../utils/performanceIntelligence';
 import { ChevronLeft, TrendingUp, Trophy, Dumbbell, Calendar, Flame } from 'lucide-react-native';
 
 interface Props {
@@ -146,6 +147,12 @@ export const ProgressChartScreen: React.FC<Props> = ({
     return Math.max(10, ...weights);
   }, [chartSessions]);
 
+  const perfReport = useMemo(() => {
+    const activeName = uniqueExercises.find((e) => e.id === selectedExId)?.name;
+    if (!activeName) return null;
+    return analyzeExercisePerformance(activeName, history);
+  }, [uniqueExercises, selectedExId, history]);
+
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
@@ -259,6 +266,28 @@ export const ProgressChartScreen: React.FC<Props> = ({
                 <AppleText style={styles.statLabel}>Sessions</AppleText>
               </View>
             </View>
+
+            {perfReport && (
+              <View style={styles.intelCard}>
+                <View style={styles.intelHeader}>
+                  <AppleText style={styles.intelTitle}>Coach Performance Analysis</AppleText>
+                  <View
+                    style={[
+                      styles.intelBadge,
+                      perfReport.trendStatus === 'Improving'
+                        ? { backgroundColor: 'rgba(52,199,89,0.12)' }
+                        : perfReport.trendStatus === 'Plateaued' || perfReport.trendStatus === 'Regressing'
+                        ? { backgroundColor: 'rgba(255,149,0,0.14)' }
+                        : { backgroundColor: '#F2F2F7' },
+                    ]}
+                  >
+                    <AppleText style={styles.intelBadgeTxt}>{perfReport.trendStatus}</AppleText>
+                  </View>
+                </View>
+                <AppleText style={styles.intelSummary}>{perfReport.summary}</AppleText>
+                <AppleText style={styles.intelHint}>{perfReport.actionHint}</AppleText>
+              </View>
+            )}
 
             {/* History Table */}
             <AppleText style={styles.sectionTitle}>SESSION LOGS</AppleText>
@@ -516,5 +545,45 @@ const styles = StyleSheet.create({ // @allow-raw-styles
     color: Colors.textSecondary,
     textAlign: 'center',
     lineHeight: 20,
+  },
+  intelCard: {
+    backgroundColor: '#FFF',
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 20,
+    ...Shadows.sm,
+  },
+  intelHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  intelTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  intelBadge: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  intelBadgeTxt: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  intelSummary: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: Colors.textPrimary,
+    marginBottom: 4,
+  },
+  intelHint: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: Colors.textSecondary,
   },
 });

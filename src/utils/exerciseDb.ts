@@ -1,3 +1,5 @@
+import { ExerciseMuscleProfile, getExerciseMuscleProfile, MuscleGroup } from './muscleRecovery';
+
 export type EquipmentType =
   | 'barbell'
   | 'dumbbell'
@@ -52,6 +54,9 @@ export interface ExerciseInfo {
   isUnilateral?: boolean;
   weightConvention?: WeightConvention;
   restTime?: number;
+  primaryMuscles: MuscleGroup[];
+  secondaryMuscles: MuscleGroup[];
+  muscleInvolvement: Partial<Record<MuscleGroup, number>>;
 }
 
 export interface WorkoutSetLike {
@@ -113,6 +118,8 @@ function makeEx(s: ExerciseSeed): ExerciseInfo {
       ? 'per_hand'
       : 'total');
 
+  const muscleProfile: ExerciseMuscleProfile = getExerciseMuscleProfile(s.name || s.id, s.muscle);
+
   return {
     id: s.id,
     name: s.name,
@@ -128,6 +135,9 @@ function makeEx(s: ExerciseSeed): ExerciseInfo {
     isUnilateral: s.isUnilateral ?? false,
     weightConvention,
     restTime: s.defaultRestTime,
+    primaryMuscles: muscleProfile.primaryMuscles,
+    secondaryMuscles: muscleProfile.secondaryMuscles,
+    muscleInvolvement: muscleProfile.involvement,
   };
 }
 
@@ -253,6 +263,12 @@ export const resolveId = (name: string) => {
   if (match) return match.id;
 
   return norm.replace(/\s+/g, '_');
+};
+
+export const isSecondaryOrCustomExercise = (idOrName: string): boolean => {
+  const norm = normalizeName(idOrName);
+  const resId = resolveId(idOrName);
+  return !EXERCISES.some((e) => e.id === idOrName || e.id === resId || normalizeName(e.name) === norm);
 };
 
 export const getExerciseMeta = (

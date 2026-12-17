@@ -85,7 +85,32 @@ export interface HistoricSet {
   type?: 'N' | 'W' | 'D' | 'F';
   duration?: number;
   assistanceWeight?: number;
+  rir?: number; // Optional Reps in Reserve (0 = failure, 4 = 4+ left)
+  rpe?: number; // Optional Rate of Perceived Exertion
 }
+
+export const RIR_GUIDE: { rir: number; label: string; shortLabel: string; description: string }[] = [
+  { rir: 0, label: '0 RIR', shortLabel: 'Max', description: '0 reps left (absolute limit — avoid doing this on heavy compounds)' },
+  { rir: 1, label: '1 RIR', shortLabel: '1 left', description: 'Could maybe squeeze out 1 more rep cleanly' },
+  { rir: 2, label: '2 RIR', shortLabel: '2 left', description: 'Sweet spot for muscle & strength: hard effort with 2 crisp reps left' },
+  { rir: 3, label: '3 RIR', shortLabel: '3 left', description: 'Solid technical work with 3 reps left in reserve' },
+  { rir: 4, label: '4+ RIR', shortLabel: '4+ left', description: 'Light / warm-feeling effort (4 or more reps left)' },
+];
+
+export const resolveSetRir = (s: HistoricSet): number | undefined => {
+  if (typeof s.rir === 'number' && !Number.isNaN(s.rir)) return Math.max(0, Math.min(10, s.rir));
+  if (typeof s.rpe === 'number' && !Number.isNaN(s.rpe)) return Math.max(0, Math.min(10, 10 - s.rpe));
+  return undefined;
+};
+
+export const resolveAverageRir = (sets: HistoricSet[]): number | undefined => {
+  const vals = sets
+    .filter((s) => s.completed !== false && s.type !== 'W')
+    .map(resolveSetRir)
+    .filter((v): v is number => v !== undefined);
+  if (vals.length === 0) return undefined;
+  return vals.reduce((a, b) => a + b, 0) / vals.length;
+};
 
 export type ProgressionMode = 'beginner' | 'hypertrophy' | 'advanced';
 
@@ -419,6 +444,7 @@ function beginnerProgression(
   const avgReps = workingSets.reduce((sum, s) => sum + s.reps, 0) / workingSets.length;
   const minReps = Math.min(...workingSets.map((s) => s.reps));
   const step = increment > 0 ? increment : 2.5;
+  const avgRir = resolveAverageRir(workingSets);
 
   if (trackingType === 'bodyweight_reps' && workingWeight === 0) {
     if (allHitMax && workingSets.length >= 2 && !adj.holdProgression && daysGap < 7) {
@@ -513,12 +539,24 @@ function beginnerProgression(
         effortCue,
       };
     }
+    if (avgRir !== undefined && avgRir <= 0.5) {
+      return {
+        weight: workingWeight,
+        reps: maxRange,
+        action: 'maintain',
+        note: `Repeat ${workingWeight}kg cleanly (near max effort)`,
+        reason: `Hit ${maxRange} reps at ${workingWeight}kg, but logged ~${avgRir.toFixed(1)} RIR (near-maximal strain). Repeat ${workingWeight}kg until sets finish with 1–2 reps in reserve before adding ${step}kg.`,
+        fallback: `Stop 1–2 reps shy of failure if bar speed slows.`,
+        effortCue,
+      };
+    }
     const nextW = roundToIncrement(workingWeight + step, step);
+    const rirNote = avgRir !== undefined && avgRir >= 2 ? ` (with ~${Math.round(avgRir)} RIR in reserve)` : '';
     return {
       weight: nextW,
       reps: minRange,
       action: 'progress',
-      reason: `All ${workingSets.length} working sets completed ${maxRange}+ reps cleanly at ${workingWeight}kg — progressing +${step}kg.`,
+      reason: `All ${workingSets.length} working sets completed ${maxRange}+ reps cleanly at ${workingWeight}kg${rirNote} — progressing +${step}kg.`,
       fallback: `If ${nextW}kg feels heavy or reps fall below ${minRange}, drop back to ${workingWeight}kg.`,
       effortCue,
     };
@@ -526,6 +564,17 @@ function beginnerProgression(
 
   // Meaningful underperformance (< minRange across sets or severe drop below minRange - 1)
   if (avgReps < minRange || minReps < minRange - 1) {
+    if (avgRir !== undefined && avgRir >= 3) {
+      return {
+        weight: workingWeight,
+        reps: minRange,
+        action: 'maintain',
+        note: 'Keep weight (high reps in reserve logged)',
+        reason: `Logged ${Math.round(avgRir)} RIR despite stopping below ${minRange} reps — holding ${workingWeight}kg rather than dropping weight unnecessarily.`,
+        fallback: `Complete ${minRange}–${maxRange} reps if energy feels normal.`,
+        effortCue,
+      };
+    }
     // Mixed sets where average is still comfortably in range (e.g. 8, 8, 3 outlier) -> hold rather than crashing weight
     if (avgReps >= minRange + 0.5 && !adj.holdProgression) {
       return {
@@ -629,6 +678,7 @@ function hypertrophyProgression(
 
   const avgReps = workingSets.reduce((sum, s) => sum + s.reps, 0) / workingSets.length;
   const minReps = Math.min(...workingSets.map((s) => s.reps));
+  const avgRir = resolveAverageRir(workingSets);
   const allExceededOrHitTop = workingSets.every((s) => s.reps >= maxRange);
   const allFarAboveMax = workingSets.every((s) => s.reps > maxRange);
   const anyExceededMax = workingSets.some((s) => s.reps > maxRange);
@@ -718,12 +768,24 @@ function hypertrophyProgression(
         effortCue,
       };
     }
+    if (avgRir !== undefined && avgRir <= 0.5 && !allFarAboveMax) {
+      return {
+        weight: workingWeight,
+        reps: maxRange,
+        action: 'maintain',
+        note: `Consolidate ${workingWeight}kg before adding weight`,
+        reason: `Hit ${maxRange} reps at ${workingWeight}kg near failure (~${avgRir.toFixed(1)} RIR) — repeat until sets finish at 1–2 RIR before adding ${step}kg.`,
+        fallback: `If the last set breaks form, stop 1–2 reps shy of failure.`,
+        effortCue,
+      };
+    }
     const nextW = roundToIncrement(workingWeight + step, step);
+    const rirNote = avgRir !== undefined && avgRir >= 2 ? ` with ~${Math.round(avgRir)} RIR to spare` : '';
     return {
       weight: nextW,
       reps: minRange,
       action: 'progress',
-      reason: `All working sets hit ${maxRange}+ reps at ${workingWeight}kg — increasing +${step}kg and resetting target to ${minRange} reps.`,
+      reason: `All working sets hit ${maxRange}+ reps at ${workingWeight}kg${rirNote} — increasing +${step}kg and resetting target to ${minRange} reps.`,
       fallback: `If ${nextW}kg feels heavy (<${minRange} reps), switch back to ${workingWeight}kg.`,
       effortCue,
     };
@@ -731,6 +793,17 @@ function hypertrophyProgression(
 
   // Below minimum target range -> controlled adjustment only if meaningfully below
   if (avgReps < minRange) {
+    if (avgRir !== undefined && avgRir >= 3) {
+      return {
+        weight: workingWeight,
+        reps: minRange,
+        action: 'maintain',
+        note: 'Hold load (high RIR reserve)',
+        reason: `Sets finished below ${minRange} reps but with ~${Math.round(avgRir)} RIR left in reserve — keeping ${workingWeight}kg steady.`,
+        fallback: `Push smoothly toward ${minRange}–${maxRange} reps leaving ~1–2 RIR.`,
+        effortCue,
+      };
+    }
     if (avgReps >= minRange - 2 && !adj.holdProgression) {
       return {
         weight: workingWeight,
@@ -836,6 +909,7 @@ function advancedProgression(
   const est1RM = Math.round(oneRM(topSet.weight, topSet.reps));
   const avgReps = workingSets.reduce((sum, s) => sum + s.reps, 0) / workingSets.length;
   const allHitMax = workingSets.every((s) => s.reps >= maxRange);
+  const avgRir = resolveAverageRir(workingSets);
 
   if (trackingType === 'bodyweight_reps' && workingWeight === 0) {
     if (allHitMax && !adj.holdProgression && daysGap < 7) {
@@ -894,6 +968,17 @@ function advancedProgression(
         effortCue,
       };
     }
+    if (avgRir !== undefined && avgRir <= 0.5) {
+      return {
+        weight: workingWeight,
+        reps: maxRange,
+        action: 'maintain',
+        note: `Match ${workingWeight}kg with cleaner bar speed`,
+        reason: `Hit ${maxRange} reps at ${workingWeight}kg (Est. 1RM ~${est1RM}kg) at ~${avgRir.toFixed(1)} RIR — stabilize at 1–2 RIR before adding ${step}kg.`,
+        fallback: `Trim ${step}kg if bar speed slows on set 1.`,
+        effortCue,
+      };
+    }
     const nextW = roundToIncrement(workingWeight + step, step);
     return {
       weight: nextW,
@@ -905,8 +990,19 @@ function advancedProgression(
     };
   }
 
-  // Underperformance (< minRange) -> controlled reduction
+  // Underperformance (< minRange) -> controlled reduction unless stopped early with >= 3 RIR
   if (avgReps < minRange) {
+    if (avgRir !== undefined && avgRir >= 3) {
+      return {
+        weight: workingWeight,
+        reps: minRange,
+        action: 'maintain',
+        note: 'Hold load (high RIR reserve)',
+        reason: `Stopped shy of ${minRange} reps with ~${Math.round(avgRir)} RIR remaining — preserving ${workingWeight}kg.`,
+        fallback: `Aim for ${minRange}–${maxRange} reps with 1–2 reps in reserve.`,
+        effortCue,
+      };
+    }
     const factor = adj.holdProgression ? adj.factor : 0.95;
     const reduced = applyControlledReduction(workingWeight, step, factor);
     return {

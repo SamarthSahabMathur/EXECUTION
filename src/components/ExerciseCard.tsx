@@ -40,7 +40,7 @@ import { Timer, MoreVertical, Check, Star, FileText, Info, X, AlertTriangle, Tre
 import { MEDICAL_COACHING_DISCLAIMER, SAFETY_STOP_WARNING } from '../utils/safety';
 import { Swipeable } from 'react-native-gesture-handler';
 import { useRenderTracker, useLayoutGuard, useFlashGuard, DEBUG_FLAGS } from '../utils/debug';
-import { getNextSet, HistoricSet, getOverloadRecommendation, MODE_REP_RANGES } from '../utils/coach';
+import { getNextSet, HistoricSet, getOverloadRecommendation, MODE_REP_RANGES, RIR_GUIDE } from '../utils/coach';
 import { ExercisePBEntry, isSetPersonalBest } from '../utils/personalBests';
 import { Modal, ScrollView } from 'react-native';
 import { fmtRest } from '../utils/time';
@@ -543,6 +543,7 @@ const SetRow = memo(({
   index, set, exerciseId, exerciseMeta, onUpdateSet, onCompleteSet, onRemoveSet, pbEntry, prevBestSet, lastSessionSet, canDelete
 }: SetRowProps) => {
   const [editingField, setEditingField] = useState<'weight' | 'reps' | null>(null);
+  const [showRirHelp, setShowRirHelp] = useState(false);
   const weightRef = useRef<TextInput>(null);
   const repsRef   = useRef<TextInput>(null);
   const swipeRef  = useRef<Swipeable>(null);
@@ -656,6 +657,7 @@ const SetRow = memo(({
 
   return (
     <Swipeable ref={swipeRef} renderRightActions={renderRightActions} overshootRight={false} friction={2} rightThreshold={40} activeOffsetX={[-20, 20]}>
+      <View>
       <View style={[styles.setRow, set.completed && styles.setRowDone]}>
         {/* SET # (tap to toggle Warmup 'W' / Normal 'N') */}
         <TouchableOpacity style={styles.cellSetWrap} onPress={toggleWarmup} activeOpacity={0.6}>
@@ -739,6 +741,49 @@ const SetRow = memo(({
             <Check size={15} color={set.completed ? '#fff' : '#C7C7CC'} strokeWidth={2.5} />
           </TouchableOpacity>
         </View>
+      </View>
+
+      {set.completed && set.type !== 'W' && (
+        <View style={styles.rirBar}>
+          <View style={styles.rirRow}>
+            <AppleText style={styles.rirLabel}>RIR (Optional):</AppleText>
+            <View style={styles.rirPills}>
+              {RIR_GUIDE.map((item) => {
+                const selected = set.rir === item.rir;
+                return (
+                  <TouchableOpacity
+                    key={item.rir}
+                    onPress={() =>
+                      onUpdateSet(exerciseId, set.id, {
+                        rir: selected ? undefined : item.rir,
+                        rpe: selected ? undefined : 10 - item.rir,
+                      })
+                    }
+                    style={[styles.rirPill, selected && styles.rirPillActive]}
+                    hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+                  >
+                    <AppleText style={[styles.rirPillTxt, selected && styles.rirPillTxtActive]}>
+                      {item.rir === 4 ? '4+' : item.rir}
+                    </AppleText>
+                  </TouchableOpacity>
+                );
+              })}
+              <TouchableOpacity
+                onPress={() => setShowRirHelp((v) => !v)}
+                style={styles.rirHelpBtn}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <AppleText style={styles.rirHelpTxt}>{showRirHelp ? 'Hide ?' : '?'}</AppleText>
+              </TouchableOpacity>
+            </View>
+          </View>
+          {showRirHelp && (
+            <AppleText style={styles.rirGuideTxt}>
+              Reps in Reserve: 0 = max limit · 1–2 = hard clean effort (sweet spot) · 3 = steady · 4+ = light
+            </AppleText>
+          )}
+        </View>
+      )}
       </View>
     </Swipeable>
   );
@@ -961,6 +1006,65 @@ const styles = StyleSheet.create({ // @allow-raw-styles
     fontSize: 11,
     fontWeight: '700',
     color: Colors.primary,
+  },
+  rirBar: {
+    backgroundColor: '#F8FAFF',
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+    paddingTop: 4,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E5E5EA',
+  },
+  rirRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  rirLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+  },
+  rirPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rirPill: {
+    minWidth: 28,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: '#EEF0F5',
+    alignItems: 'center',
+  },
+  rirPillActive: {
+    backgroundColor: Colors.primary,
+  },
+  rirPillTxt: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textSecondary,
+  },
+  rirPillTxtActive: {
+    color: '#FFF',
+  },
+  rirHelpBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+  },
+  rirHelpTxt: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  rirGuideTxt: {
+    marginTop: 4,
+    fontSize: 11,
+    lineHeight: 15,
+    color: Colors.textSecondary,
   },
   guideOverlay: {
     flex: 1,

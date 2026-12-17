@@ -16,7 +16,7 @@ import {
   View, StyleSheet, TouchableOpacity,
   SafeAreaView, FlatList
 } from 'react-native';
-import { LayoutGrid, Trash2, Plus, ArrowLeft, Pencil } from 'lucide-react-native';
+import { LayoutGrid, Trash2, Plus, ArrowLeft, Pencil, ChevronUp, ChevronDown } from 'lucide-react-native';
 import AppleText from './ui/AppleText';
 import { Colors, Shadows } from '../theme';
 import { Routine } from '../utils/storage';
@@ -28,10 +28,11 @@ interface Props {
   onSelect: (r: Routine) => void;
   onEdit?: (r: Routine) => void;
   onDelete: (id: string) => void;
+  onReorder?: (routines: Routine[]) => void;
   onCreateNew: () => void;
 }
 
-const RoutinesScreen: React.FC<Props> = ({ routines, onBack, onSelect, onEdit, onDelete, onCreateNew }) => {
+const RoutinesScreen: React.FC<Props> = ({ routines, onBack, onSelect, onEdit, onDelete, onReorder, onCreateNew }) => {
   const handleDelete = useCallback((r: Routine) => {
     confirmAlert(
       'Delete Routine',
@@ -41,9 +42,29 @@ const RoutinesScreen: React.FC<Props> = ({ routines, onBack, onSelect, onEdit, o
     );
   }, [onDelete]);
 
-  const renderItem = useCallback(({ item }: { item: Routine }) => (
-    <RoutineListItem routine={item} onSelect={onSelect} onEdit={onEdit} onDelete={handleDelete} />
-  ), [onSelect, onEdit, handleDelete]);
+  const handleMove = useCallback((index: number, delta: -1 | 1) => {
+    if (!onReorder) return;
+    const nextIdx = index + delta;
+    if (nextIdx < 0 || nextIdx >= routines.length) return;
+    const next = [...routines];
+    const [moved] = next.splice(index, 1);
+    next.splice(nextIdx, 0, moved);
+    const stamped = next.map((r, i) => ({ ...r, sequenceOrder: i }));
+    onReorder(stamped);
+  }, [routines, onReorder]);
+
+  const renderItem = useCallback(({ item, index }: { item: Routine; index: number }) => (
+    <RoutineListItem
+      routine={item}
+      index={index}
+      totalCount={routines.length}
+      onSelect={onSelect}
+      onEdit={onEdit}
+      onDelete={handleDelete}
+      onMoveUp={onReorder && index > 0 ? () => handleMove(index, -1) : undefined}
+      onMoveDown={onReorder && index < routines.length - 1 ? () => handleMove(index, 1) : undefined}
+    />
+  ), [onSelect, onEdit, handleDelete, onReorder, routines.length, handleMove]);
 
   const listEmptyComponent = (
     <View style={styles.empty}>
@@ -88,12 +109,16 @@ const RoutinesScreen: React.FC<Props> = ({ routines, onBack, onSelect, onEdit, o
 };
 
 const RoutineListItem = memo(({
-  routine, onSelect, onEdit, onDelete
+  routine, index, totalCount, onSelect, onEdit, onDelete, onMoveUp, onMoveDown
 }: {
   routine: Routine;
+  index: number;
+  totalCount: number;
   onSelect: (r: Routine) => void;
   onEdit?: (r: Routine) => void;
   onDelete: (r: Routine) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 }) => {
   const handleSelect = useCallback(() => onSelect(routine), [onSelect, routine]);
   const handleEdit = useCallback(() => onEdit?.(routine), [onEdit, routine]);
@@ -106,10 +131,32 @@ const RoutineListItem = memo(({
           <LayoutGrid size={20} color={Colors.primary} />
         </View>
         <View style={styles.cardText}>
-          <AppleText style={styles.cardTitle} numberOfLines={1}>{routine.name || 'Unnamed Routine'}</AppleText>
+          <AppleText style={styles.cardTitle} numberOfLines={1}>
+            {totalCount > 1 ? `${index + 1}. ` : ''}{routine.name || 'Unnamed Routine'}
+          </AppleText>
           <AppleText style={styles.cardSub}>{routine.plannedExercises?.length || 0} exercises</AppleText>
         </View>
       </TouchableOpacity>
+      {(onMoveUp || onMoveDown) && (
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <TouchableOpacity
+            onPress={onMoveUp}
+            disabled={!onMoveUp}
+            style={[styles.editBtn, !onMoveUp && { opacity: 0.25 }]}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+          >
+            <ChevronUp size={16} color={Colors.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={onMoveDown}
+            disabled={!onMoveDown}
+            style={[styles.editBtn, !onMoveDown && { opacity: 0.25 }]}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+          >
+            <ChevronDown size={16} color={Colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+      )}
       {onEdit ? (
         <TouchableOpacity onPress={handleEdit} style={styles.editBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <Pencil size={16} color={Colors.primary} />

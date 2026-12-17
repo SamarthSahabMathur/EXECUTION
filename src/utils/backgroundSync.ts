@@ -59,16 +59,24 @@ export const fireAndForget = (fn: () => Promise<void>) => {
 };
 
 // ── SUPABASE TABLE HELPERS ─────────────────────────────────────────────────
-export const syncRoutine = (routine: { id: string; name: string; plannedExercises: string[] }) => {
+export const syncRoutine = (routine: { id: string; name: string; plannedExercises: string[]; sequenceOrder?: number }) => {
   debounceSync(`routine:${routine.id}`, async () => {
     const uid = await getCachedUserId();
     if (!uid) return;
-    await supabase.from('routines').upsert({
+    const base = {
       id: routine.id,
       user_id: uid,
       name: routine.name,
       planned_exercises: routine.plannedExercises,
-    });
+    };
+    const withOrder =
+      typeof routine.sequenceOrder === 'number'
+        ? { ...base, sequence_order: routine.sequenceOrder }
+        : base;
+    const { error } = await supabase.from('routines').upsert(withOrder);
+    if (error && (error.code === 'PGRST204' || error.message?.includes('sequence_order'))) {
+      await supabase.from('routines').upsert(base);
+    }
   }, 300);
 };
 

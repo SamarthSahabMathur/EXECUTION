@@ -18,6 +18,8 @@ import {
   getExerciseMeta,
 } from '../utils/storage';
 import { evaluateSessionPRs, PersonalBestsMap } from '../utils/personalBests';
+import { getRoutineMuscleFocus, MUSCLE_DISPLAY_NAMES } from '../utils/muscleRecovery';
+import { resolveAverageRir } from '../utils/coach';
 import { Trophy, Clock, Dumbbell, Flame, CheckCircle2, Award, Sparkles } from 'lucide-react-native';
 
 interface Props {
@@ -38,7 +40,7 @@ export const WorkoutSummaryScreen: React.FC<Props> = ({
   const insets = useSafeAreaInsets();
 
   // Metrics calculation
-  const { totalVolume, completedSetsCount, durationStr, prList } = useMemo(() => {
+  const { totalVolume, completedSetsCount, durationStr, prList, muscleFocusLabels, sessionAvgRir } = useMemo(() => {
     let vol = 0;
     let setsCount = 0;
 
@@ -50,6 +52,17 @@ export const WorkoutSummaryScreen: React.FC<Props> = ({
     });
 
     const prs = evaluateSessionPRs(session, personalBests);
+    const activeExNames = session.exercises
+      .filter((e) => e.sets.some((s) => s.completed))
+      .map((e) => e.name);
+    const muscleFocusLabels = getRoutineMuscleFocus(activeExNames).map(
+      (m) => MUSCLE_DISPLAY_NAMES[m]
+    );
+    const allWorkingSets = session.exercises.flatMap((e) =>
+      e.sets.filter((s) => s.completed && s.type !== 'W')
+    );
+    const avgRirVal = resolveAverageRir(allWorkingSets);
+    const sessionAvgRir = avgRirVal !== undefined ? Math.round(avgRirVal * 10) / 10 : null;
 
     // Duration formatting
     let dur = '—';
@@ -70,6 +83,8 @@ export const WorkoutSummaryScreen: React.FC<Props> = ({
       completedSetsCount: setsCount,
       durationStr: dur,
       prList: prs,
+      muscleFocusLabels,
+      sessionAvgRir,
     };
   }, [session, personalBests, userBodyweightKg]);
 
@@ -170,6 +185,13 @@ export const WorkoutSummaryScreen: React.FC<Props> = ({
         {/* Exercise Breakdown */}
         <View style={styles.breakdownCard}>
           <AppleText style={styles.breakdownTitle}>Exercise Summary</AppleText>
+          {(muscleFocusLabels.length > 0 || sessionAvgRir !== null) && (
+            <AppleText style={{ fontSize: 12, color: Colors.textSecondary, marginBottom: 10 }}>
+              {muscleFocusLabels.length > 0 ? `Primary muscles loaded: ${muscleFocusLabels.join(', ')}` : ''}
+              {muscleFocusLabels.length > 0 && sessionAvgRir !== null ? ' · ' : ''}
+              {sessionAvgRir !== null ? `Avg effort: ~${sessionAvgRir} RIR` : ''}
+            </AppleText>
+          )}
           {session.exercises.map((ex, idx) => {
             const meta = getExerciseMeta(ex.name);
             const completedSets = ex.sets.filter((s) => s.completed && s.type !== 'W');

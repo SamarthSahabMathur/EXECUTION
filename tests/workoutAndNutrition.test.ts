@@ -16,7 +16,18 @@ import {
   getExecutionScoreBreakdown,
   getNextSet,
   getOverloadRecommendation,
+  resolveAverageRir,
 } from '../src/utils/coach';
+import {
+  analyzeMuscleRecovery,
+  getExerciseMuscleProfile,
+} from '../src/utils/muscleRecovery';
+import {
+  analyzeExercisePerformance,
+  evaluateDeloadReadiness,
+} from '../src/utils/performanceIntelligence';
+import { suggestNextWorkout } from '../src/utils/routineCoach';
+import { generateWeeklyCoachReport } from '../src/utils/weeklyReport';
 import {
   evaluateSessionPRs,
   isSetPersonalBest,
@@ -1078,6 +1089,373 @@ test('38. pickUserGoalsColumns strips non-DB fields before Supabase upsert', () 
   const strippedKeys = Object.keys(payload).filter((k) => allowed.has(k));
   assert(strippedKeys.includes('target_calories') && strippedKeys.includes('target_protein'));
   assert(!strippedKeys.includes('is_estimated') && !strippedKeys.includes('custom_calories'));
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MASTER COACH REFINEMENT — TEST GROUPS A–G (TESTS 39–55)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+test('39. Group B: Centralized muscle mapping assigns primary 1.0 & secondary 0.5 weights across EX DB', () => {
+  const benchMeta = getExerciseMeta('Bench Press');
+  assert(benchMeta.primaryMuscles.includes('chest'));
+  assert(benchMeta.secondaryMuscles.includes('shoulders') && benchMeta.secondaryMuscles.includes('triceps'));
+  assert.strictEqual(benchMeta.muscleInvolvement.chest, 1.0);
+  assert.strictEqual(benchMeta.muscleInvolvement.triceps, 0.5);
+
+  const deadliftProf = getExerciseMuscleProfile('Deadlift');
+  assert(deadliftProf.primaryMuscles.includes('hamstrings') && deadliftProf.primaryMuscles.includes('back'));
+  assert.strictEqual(deadliftProf.involvement.forearms, 0.5);
+
+  const customUnknown = getExerciseMuscleProfile('Weird Mobility Thing');
+  assert.strictEqual(customUnknown.isMapped, false);
+});
+
+test('40. Group B: Muscle recovery marks <24h Recently Trained, 24-48h Recovery in Progress, >=48h Ready, empty Insufficient Data', () => {
+  const now = new Date('2026-12-17T12:00:00Z').getTime();
+  const emptyRecovery = analyzeMuscleRecovery([], { now });
+  assert.strictEqual(emptyRecovery.overallReadiness, 'Insufficient Data');
+  assert.strictEqual(emptyRecovery.muscles.chest.status, 'Insufficient Data');
+
+  const history = [
+    {
+      id: 's1',
+      name: 'Push A',
+      date: now - 10 * 3600000, // 10h ago
+      exercises: [
+        {
+          id: 'bench_press',
+          name: 'Bench Press',
+          sets: [
+            { id: 'w1', weight: 40, reps: 8, completed: true, type: 'W' as const }, // warmup excluded!
+            { id: 's1', weight: 60, reps: 8, completed: true, type: 'N' as const },
+            { id: 's2', weight: 60, reps: 8, completed: true, type: 'N' as const },
+            { id: 's3', weight: 60, reps: 8, completed: true, type: 'N' as const },
+          ],
+          restTime: 180,
+          order: 0,
+        },
+      ],
+    },
+    {
+      id: 's2',
+      name: 'Legs',
+      date: now - 30 * 3600000, // 30h ago
+      exercises: [
+        {
+          id: 'squat',
+          name: 'Squat',
+          sets: [
+            { id: 'q1', weight: 80, reps: 6, completed: true, type: 'N' as const },
+            { id: 'q2', weight: 80, reps: 6, completed: true, type: 'N' as const },
+            { id: 'q3', weight: 80, reps: 6, completed: true, type: 'N' as const },
+          ],
+          restTime: 240,
+          order: 0,
+        },
+      ],
+    },
+    {
+      id: 's3',
+      name: 'Pull A',
+      date: now - 72 * 3600000, // 72h ago
+      exercises: [
+        {
+          id: 'lat_pulldown',
+          name: 'Lat Pulldown',
+          sets: [
+            { id: 'l1', weight: 55, reps: 10, completed: true, type: 'N' as const },
+            { id: 'l2', weight: 55, reps: 10, completed: true, type: 'N' as const },
+          ],
+          restTime: 120,
+          order: 0,
+        },
+      ],
+    },
+  ];
+
+  const rec = analyzeMuscleRecovery(history as any, { now });
+  assert.strictEqual(rec.muscles.chest.weeklyEffectiveSets, 3); // warmup excluded!
+  assert.strictEqual(rec.muscles.chest.status, 'Recently Trained');
+  assert.strictEqual(rec.muscles.quads.status, 'Recovery in Progress');
+  assert.strictEqual(rec.muscles.back.status, 'Ready for Consideration');
+});
+
+test('41. Group A: Suggested Next Workout follows cyclic PPL order & respects custom sequenceOrder', () => {
+  const now = new Date('2026-12-17T12:00:00Z').getTime();
+  const routines = [
+    { id: 'r1', name: 'Push A', plannedExercises: ['Bench Press', 'Overhead Press'], sequenceOrder: 0 },
+    { id: 'r2', name: 'Pull A', plannedExercises: ['Lat Pulldown', 'Barbell Row'], sequenceOrder: 1 },
+    { id: 'r3', name: 'Legs A', plannedExercises: ['Squat', 'Romanian Deadlift'], sequenceOrder: 2 },
+  ];
+
+  // Empty history -> Routine #1
+  const firstSug = suggestNextWorkout({ routines, history: [], now });
+  assert.strictEqual(firstSug.type, 'routine');
+  assert.strictEqual(firstSug.recommendedRoutine?.id, 'r1');
+
+  // After Push A 40h ago -> Pull A next
+  const histPush = [
+    {
+      id: 'h1',
+      name: 'Push A',
+      date: now - 40 * 3600000,
+      exercises: [{ id: 'bench_press', name: 'Bench Press', sets: [{ id: '1', weight: 60, reps: 8, completed: true, type: 'N' as const }], restTime: 180, order: 0 }],
+    },
+  ];
+  const nextPull = suggestNextWorkout({ routines, history: histPush as any, now });
+  assert.strictEqual(nextPull.type, 'routine');
+  assert.strictEqual(nextPull.recommendedRoutine?.id, 'r2');
+
+  // Reordering Legs A before Pull A shifts suggestion to Legs A
+  const reordered = [
+    { ...routines[0], sequenceOrder: 0 },
+    { ...routines[2], sequenceOrder: 1 },
+    { ...routines[1], sequenceOrder: 2 },
+  ];
+  const nextLegs = suggestNextWorkout({ routines: reordered, history: histPush as any, now });
+  assert.strictEqual(nextLegs.recommendedRoutine?.id, 'r3');
+});
+
+test('42. Group A: Suggested Next Workout avoids <24h overlapping muscles & handles Rest Day + long breaks', () => {
+  const now = new Date('2026-12-17T18:00:00').getTime();
+  const routines = [
+    { id: 'r1', name: 'Upper A', plannedExercises: ['Bench Press', 'Barbell Row'] },
+    { id: 'r2', name: 'Chest Focus', plannedExercises: ['Incline Bench Press', 'Cable Fly'] },
+    { id: 'r3', name: 'Lower A', plannedExercises: ['Squat', 'Leg Curl'] },
+  ];
+
+  // User trained Chest/Bench yesterday evening (~20h ago, <24h) -> Chest Focus overlaps <24h, so Coach rotates to Lower A
+  const recentChest = [
+    {
+      id: 'h1',
+      name: 'Upper A',
+      date: now - 20 * 3600000,
+      exercises: [
+        {
+          id: 'bench_press',
+          name: 'Bench Press',
+          sets: [
+            { id: '1', weight: 60, reps: 8, completed: true, type: 'N' as const },
+            { id: '2', weight: 60, reps: 8, completed: true, type: 'N' as const },
+          ],
+          restTime: 180,
+          order: 0,
+        },
+      ],
+    },
+  ];
+  const smartRot = suggestNextWorkout({ routines, history: recentChest as any, now });
+  assert.strictEqual(smartRot.type, 'routine');
+  assert.strictEqual(smartRot.recommendedRoutine?.id, 'r3');
+  assert.strictEqual(smartRot.badge, 'Smart Rotation');
+
+  // After 10 day break -> Ramp-In Session badge
+  const stale = [{ ...recentChest[0], date: now - 10 * 86400000 }];
+  const rampIn = suggestNextWorkout({ routines, history: stale as any, now });
+  assert.strictEqual(rampIn.badge, 'Ramp-In Session');
+
+  // Already trained today -> recommends Rest while keeping alternative routine accessible
+  const todaySameDate = [{ ...recentChest[0], date: now - 2 * 3600000 }];
+  const restSug = suggestNextWorkout({ routines, history: todaySameDate as any, now });
+  assert.strictEqual(restSug.type, 'rest');
+  assert(restSug.recommendedRoutine !== null);
+});
+
+test('43. Group C: Optional RIR holds load on 0 RIR grind and protects light early stops (>=3 RIR)', () => {
+  const bench = getExerciseMeta('Bench Press');
+
+  // 2 sets hitting 12 reps in hypertrophy, BUT 0 RIR across both sets -> hold weight instead of jumping
+  const maxGrind = getNextSet(
+    'hypertrophy',
+    [
+      { weight: 60, reps: 12, completed: true, type: 'N', rir: 0 },
+      { weight: 60, reps: 12, completed: true, type: 'N', rir: 0 },
+    ],
+    2,
+    8,
+    bench,
+    { consistentTopSessions: 2 }
+  );
+  assert.strictEqual(maxGrind.action, 'maintain');
+  assert.strictEqual(maxGrind.weight, 60);
+
+  // Same reps with clean 2 RIR -> progresses cleanly!
+  const cleanTwoRir = getNextSet(
+    'hypertrophy',
+    [
+      { weight: 60, reps: 12, completed: true, type: 'N', rir: 2 },
+      { weight: 60, reps: 12, completed: true, type: 'N', rir: 2 },
+    ],
+    2,
+    8,
+    bench,
+    { consistentTopSessions: 2 }
+  );
+  assert.strictEqual(cleanTwoRir.action, 'progress');
+  assert.strictEqual(cleanTwoRir.weight, 62.5);
+
+  // Stopped below minRange (5 reps in 8-12) but logged 3 RIR -> do NOT drop weight
+  const highReserveStop = getNextSet(
+    'hypertrophy',
+    [
+      { weight: 60, reps: 5, completed: true, type: 'N', rir: 3 },
+      { weight: 60, reps: 5, completed: true, type: 'N', rir: 4 },
+    ],
+    2,
+    8,
+    bench
+  );
+  assert.strictEqual(highReserveStop.action, 'maintain');
+  assert.strictEqual(highReserveStop.weight, 60);
+  assert.strictEqual(resolveAverageRir([{ weight: 60, reps: 8, rpe: 8, type: 'N' }]), 2);
+});
+
+test('44. Group D: Exercise Performance Intelligence detects Improving, Temporary Dip, Regressing & Plateau', () => {
+  const base = new Date('2026-12-01T10:00:00Z').getTime();
+  const makeDay = (offsetDays: number, weight: number, reps: number, extra: any = {}) => ({
+    id: `d${offsetDays}`,
+    name: 'Push A',
+    date: base + offsetDays * 86400000,
+    ...extra,
+    exercises: [
+      {
+        id: 'bench_press',
+        name: 'Bench Press',
+        sets: [
+          { id: '1', weight, reps, completed: true, type: 'N' as const, rir: extra.rir },
+          { id: '2', weight, reps, completed: true, type: 'N' as const, rir: extra.rir },
+        ],
+        restTime: 180,
+        order: 0,
+      },
+    ],
+  });
+
+  const improving = analyzeExercisePerformance('Bench Press', [
+    makeDay(0, 60, 8),
+    makeDay(4, 62.5, 9),
+  ] as any);
+  assert.strictEqual(improving.trendStatus, 'Improving');
+
+  const tempDip = analyzeExercisePerformance('Bench Press', [
+    makeDay(0, 60, 10),
+    makeDay(3, 60, 10),
+    makeDay(7, 60, 7, { sleepHours: 4.5, fatigue: 5 }),
+  ] as any);
+  assert.strictEqual(tempDip.trendStatus, 'Temporary Dip');
+
+  const plateau = analyzeExercisePerformance('Bench Press', [
+    makeDay(0, 60, 8, { rir: 1 }),
+    makeDay(4, 60, 8, { rir: 1 }),
+    makeDay(8, 60, 8, { rir: 1 }),
+  ] as any);
+  assert.strictEqual(plateau.trendStatus, 'Plateaued');
+});
+
+test('45. Group E: Deload readiness uses multi-indicator evidence (no blind calendar trigger)', () => {
+  const now = new Date('2026-12-17T12:00:00Z').getTime();
+  // Healthy consistent sessions even across 35 days should stay Normal Training
+  const healthyLongTerm = Array.from({ length: 6 }, (_, i) => ({
+    id: `h${i}`,
+    name: 'Push',
+    date: now - (5 - i) * 3 * 86400000,
+    fatigue: 2,
+    sleepHours: 7.5,
+    exercises: [
+      {
+        id: 'bench_press',
+        name: 'Bench Press',
+        sets: [
+          { id: 's1', weight: 60 + i * 2.5, reps: 8, completed: true, type: 'N' as const, rir: 2 },
+        ],
+        restTime: 180,
+        order: 0,
+      },
+    ],
+  }));
+  const healthyDeload = evaluateDeloadReadiness({ history: healthyLongTerm as any, now });
+  assert.strictEqual(healthyDeload.shouldRecommendDeload, false);
+  assert.strictEqual(healthyDeload.status, 'Normal Training');
+
+  // Strained sessions: high fatigue + poor sleep + multi-exercise decline -> Deload Recommended
+  const strained = [
+    {
+      id: 'st1',
+      name: 'Full',
+      date: now - 5 * 86400000,
+      fatigue: 4,
+      sleepHours: 5.2,
+      exercises: [
+        { id: 'bench_press', name: 'Bench Press', sets: [{ id: '1', weight: 70, reps: 8, completed: true, type: 'N' as const }], restTime: 180, order: 0 },
+        { id: 'squat', name: 'Squat', sets: [{ id: '2', weight: 100, reps: 8, completed: true, type: 'N' as const }], restTime: 180, order: 1 },
+      ],
+    },
+    {
+      id: 'st2',
+      name: 'Full',
+      date: now - 2 * 86400000,
+      fatigue: 5,
+      sleepHours: 5.0,
+      exercises: [
+        { id: 'bench_press', name: 'Bench Press', sets: [{ id: '1', weight: 65, reps: 6, completed: true, type: 'N' as const }], restTime: 180, order: 0 },
+        { id: 'squat', name: 'Squat', sets: [{ id: '2', weight: 90, reps: 6, completed: true, type: 'N' as const }], restTime: 180, order: 1 },
+      ],
+    },
+  ];
+  const recStrained = evaluateDeloadReadiness({ history: strained as any, now });
+  assert.strictEqual(recStrained.shouldRecommendDeload, true);
+  assert.strictEqual(recStrained.status, 'Deload Recommended');
+});
+
+test('46. Group F & G: Weekly AI Coach Report stays grounded in stored data & flags sparse nutrition', () => {
+  const now = new Date('2026-12-17T12:00:00Z').getTime();
+  const d0 = '2026-12-17';
+  const d1 = '2026-12-16';
+  const d2 = '2026-12-15';
+
+  const report = generateWeeklyCoachReport({
+    history: [
+      {
+        id: 'w1',
+        name: 'Push A',
+        date: now - 2 * 86400000,
+        startTime: now - 2 * 86400000 - 45 * 60000,
+        endTime: now - 2 * 86400000,
+        exercises: [
+          {
+            id: 'bench_press',
+            name: 'Bench Press',
+            sets: [
+              { id: '1', weight: 60, reps: 10, completed: true, type: 'N' as const },
+              { id: '2', weight: 60, reps: 10, completed: true, type: 'N' as const },
+            ],
+            restTime: 180,
+            order: 0,
+          },
+        ],
+      },
+    ] as any,
+    nutritionLogs: {
+      [d0]: { calories: 2100, protein: 80, carbs: 260, fat: 65 },
+      [d1]: { calories: 2050, protein: 85, carbs: 250, fat: 60 },
+      [d2]: { calories: 2150, protein: 82, carbs: 270, fat: 68 },
+    },
+    weightLogs: [
+      { date: d2, weight: 72.0 },
+      { date: d1, weight: 72.2 },
+      { date: d0, weight: 72.1 },
+    ],
+    routines: [{ id: 'r1', name: 'Push A', plannedExercises: ['Bench Press'] }],
+    userGoals: { target_calories: 2400, target_protein: 140, mode: 'recomp' },
+    now,
+  });
+
+  assert.strictEqual(report.trainingSummary.sessionsCompleted, 1);
+  assert.strictEqual(report.trainingSummary.totalWorkingSets, 2);
+  assert.strictEqual(report.nutritionSummary.daysLoggedOutOf7, 3);
+  assert.strictEqual(report.recoveryOverview.avgSleepHours, null); // no fabricated sleep!
+  assert(report.dataCompleteness.notes.some((n) => n.toLowerCase().includes('sleep')));
+  assert(report.coachObservations.some((o) => o.toLowerCase().includes('protein')));
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);
