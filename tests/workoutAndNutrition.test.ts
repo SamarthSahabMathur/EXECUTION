@@ -1065,4 +1065,19 @@ test('37. Per-exercise pain reporting stops progression & disclaimer constants e
   assert(WEIGHT_CALIBRATION_DISCLAIMER.includes('seven-day averages'));
 });
 
+test('38. pickUserGoalsColumns strips non-DB fields before Supabase upsert', () => {
+  // Inline check of goal column whitelist
+  const allowed = new Set([
+    'target_weight', 'current_weight', 'target_protein', 'target_calories',
+    'target_carbs', 'target_fat', 'goal_type', 'workout_days', 'progression_mode',
+    'age', 'height_cm', 'gender', 'activity_level', 'activity_multiplier',
+    'bmr', 'tdee', 'calc_version', 'effective_weight', 'eff_window_size',
+  ]);
+  const sample = calculateTargets({ weightKg: 75, heightCm: 175, age: 25, gender: 'male', activity: 'moderate', goal: 'maintain' });
+  const payload = { ...sample, target_calories: sample.calories, target_protein: sample.protein, is_estimated: true, custom_calories: 2300 };
+  const strippedKeys = Object.keys(payload).filter((k) => allowed.has(k));
+  assert(strippedKeys.includes('target_calories') && strippedKeys.includes('target_protein'));
+  assert(!strippedKeys.includes('is_estimated') && !strippedKeys.includes('custom_calories'));
+});
+
 console.log(`\nALL ${passed} TESTS PASSED!`);

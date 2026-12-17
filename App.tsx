@@ -68,6 +68,7 @@ import {
   syncDeleteWeightLog,
   syncUserGoals,
   syncDeleteSession,
+  verifySupabaseConnection,
   fireAndForget,
 } from './src/utils/backgroundSync';
 import { createAbort, Colors, Gradients, Spacing, Typography, Radius, Shadows } from "./src/theme";
@@ -608,8 +609,10 @@ function ExecutionApp() {
   const [customExName, setCustomExName] = useState('');
   const [routineName, setRoutineName] = useState('');
   const [routineExercises, setRoutineExercises] = useState<string[]>([]);
-  const [cloudSyncStatus, setCloudSyncStatus] = useState<'offline'|'syncing'|'saved'>('saved');
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<'offline'|'syncing'|'saved'>('offline');
   const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [syncVerifyResult, setSyncVerifyResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  const [isVerifyingSync, setIsVerifyingSync] = useState(false);
 
   // Dashboard & Sync
   const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
@@ -701,6 +704,7 @@ function ExecutionApp() {
              const { data: userAuth } = await supabase.auth.getUser();
              if (isMounted && userAuth.user) {
                   setSignedInEmail(userAuth.user.email ?? null);
+                  setCloudSyncStatus('saved');
                   await Promise.all([
                     fetchGoals(), 
                     fetchWeightLogs(),
@@ -709,8 +713,9 @@ function ExecutionApp() {
                     fetchNutritionLogs()
                   ]);
                  setView('HOME');
-             } else if (isMounted && !saved?.userGoals) {
-                setView('ONBOARDING');
+             } else if (isMounted) {
+                setCloudSyncStatus('offline');
+                if (!saved?.userGoals) setView('ONBOARDING');
              }
              didResolve = true;
           })(),
@@ -773,6 +778,9 @@ function ExecutionApp() {
         if (sanitized.progression_mode) setEditProgressionMode(sanitized.progression_mode);
         if (sanitized.custom_calories) setEditCustomCalories(String(sanitized.custom_calories));
         if (sanitized.custom_protein) setEditCustomProtein(String(sanitized.custom_protein));
+      } else if (stateRef.current.userGoals) {
+        // Preserve local onboarding goals on brand-new cloud accounts and upload them
+        syncUserGoals(stateRef.current.userGoals);
       } else {
         setState(prev => ({ ...prev, userGoals: undefined }));
       }
@@ -970,15 +978,36 @@ function ExecutionApp() {
     const uid = await getCachedUserId();
     if (!uid) {
       setCloudSyncStatus('offline');
-      setSyncToast('Offline');
-      setTimeout(() => setSyncToast(null), 2000);
+      setSyncToast('Sign in in Settings to sync');
+      setTimeout(() => setSyncToast(null), 2200);
       return;
     }
 
     try {
-      const { data, error } = await supabase.rpc('get_execution_score', { user_id: uid });
-      if (error) throw error;
-      
+      const check = await verifySupabaseConnection();
+      if (!check.ok) {
+        throw new Error(check.message);
+      }
+
+      await Promise.all([
+        fetchGoals(),
+        fetchWeightLogs(),
+        fetchHistory(),
+        fetchRoutines(),
+        fetchNutritionLogs(),
+      ]);
+
+      const today = getLocalISODate();
+      const todayLog = state.nutritionLogs?.[today] || { protein: 0, calories: 0 };
+      const goals = state.userGoals || { target_protein: 150, target_calories: 2500 };
+      const workoutDone = state.history.some(h => getLocalISODate(new Date(h.date)) === today);
+      const localScore = getExecutionScore({
+        workout: { completed: workoutDone, isRestDay: !!state.restDays?.[today] },
+        nutrition: { protein: todayLog.protein || 0, calories: todayLog.calories || 0 },
+        recovery: recoveryContext,
+        goals: { target_protein: goals.target_protein, target_calories: goals.target_calories },
+      });
+
       const weightLogs = state.weightLogs || {};
       const weightsAsc = Object.entries(weightLogs)
           .sort(([a], [b]) => (a < b ? -1 : 1))
@@ -1033,25 +1062,25 @@ function ExecutionApp() {
       });
 
       setDashboardData({ 
-        score: data.score || 0, 
-        streak: data.streak || 0, 
+        score: localScore, 
+        streak: state.history.length, 
         insight,
         goals: state.userGoals 
       } as any);
       
-      // Ensure at least 1s of animation for "assurance"
+      // Ensure brief visual feedback
       const elapsed = Date.now() - start;
-      if (elapsed < 1000) await new Promise(r => setTimeout(r, 1000 - elapsed));
+      if (elapsed < 600) await new Promise(r => setTimeout(r, 600 - elapsed));
 
       setCloudSyncStatus('saved');
-      setSyncToast('Sync Done');
-      setTimeout(() => setSyncToast(null), 1500);
+      setSyncToast('Synced with Supabase ✓');
+      setTimeout(() => setSyncToast(null), 2000);
       setLastFetchTime(Date.now());
-    } catch (e) {
+    } catch (e: any) {
       console.error('[Sync] Dashboard load failed:', e);
       setCloudSyncStatus('offline');
-      setSyncToast('Offline');
-      setTimeout(() => setSyncToast(null), 2000);
+      setSyncToast(e?.message ? 'Sync failed — check connection' : 'Offline');
+      setTimeout(() => setSyncToast(null), 2500);
     }
  };
 
@@ -1291,7 +1320,16 @@ function ExecutionApp() {
           <AppleText style={hStyles.appTitle}>Execution</AppleText>
           <View style={hStyles.topIcons}>
             <TouchableOpacity style={hStyles.iconBtn} onPress={() => loadDashboard(true)} activeOpacity={0.7}>
-              <AnimatedSyncIcon isSyncing={cloudSyncStatus === 'syncing'} color={cloudSyncStatus === 'syncing' ? Colors.primary : Colors.success} />
+              <AnimatedSyncIcon
+                isSyncing={cloudSyncStatus === 'syncing'}
+                color={
+                  cloudSyncStatus === 'syncing'
+                    ? Colors.primary
+                    : cloudSyncStatus === 'saved'
+                    ? Colors.success
+                    : '#8E8E93'
+                }
+              />
               {cloudSyncStatus === 'saved' && (
                 <View style={hStyles.syncDot} />
               )}
@@ -2072,7 +2110,31 @@ function ExecutionApp() {
                   {signedInEmail ? `Signed in as ${signedInEmail}` : 'Offline mode — sign in to sync workouts & custom foods'}
                 </AppleText>
                 {!signedInEmail ? (
-                  <AppleButton title="SIGN IN / CREATE ACCOUNT" onPress={() => setAuthModalVisible(true)} />
+                  <AppleButton title="SIGN IN / CREATE ACCOUNT" onPress={() => setAuthModalVisible(true)} style={{ marginBottom: 10 }} />
+                ) : null}
+                <AppleButton
+                  title={isVerifyingSync ? 'VERIFYING SUPABASE...' : 'VERIFY SUPABASE CONNECTION'}
+                  variant="secondary"
+                  disabled={isVerifyingSync}
+                  onPress={async () => {
+                    setIsVerifyingSync(true);
+                    setSyncVerifyResult(null);
+                    const res = await verifySupabaseConnection();
+                    setIsVerifyingSync(false);
+                    setSyncVerifyResult({ ok: res.ok && res.signedIn, msg: res.message });
+                    if (res.ok && res.signedIn) {
+                      setCloudSyncStatus('saved');
+                      setSyncToast('Supabase Verified ✓');
+                      setTimeout(() => setSyncToast(null), 2000);
+                    }
+                  }}
+                />
+                {syncVerifyResult ? (
+                  <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: syncVerifyResult.ok ? 'rgba(52,199,89,0.12)' : 'rgba(255,149,0,0.12)' }}>
+                    <AppleText style={{ fontSize: 12, fontWeight: '600', color: syncVerifyResult.ok ? '#248A3D' : '#D97706' }}>
+                      {syncVerifyResult.ok ? '✓ ' : 'ℹ '}{syncVerifyResult.msg}
+                    </AppleText>
+                  </View>
                 ) : null}
             </AppleCard>
         </View>
@@ -2673,7 +2735,11 @@ function ExecutionApp() {
             fetchRoutines(),
             fetchNutritionLogs(),
           ]);
-          setCloudSyncStatus('saved');
+          const check = await verifySupabaseConnection();
+          setCloudSyncStatus(check.ok && check.signedIn ? 'saved' : 'offline');
+          setSyncVerifyResult({ ok: check.ok && check.signedIn, msg: check.message });
+          setSyncToast(check.ok ? 'Signed in & Synced ✓' : 'Sync Warning');
+          setTimeout(() => setSyncToast(null), 2200);
           replace('HOME');
         }}
       />

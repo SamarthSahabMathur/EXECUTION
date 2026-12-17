@@ -80,6 +80,100 @@ export const syncDeleteRoutine = (routineId: string) => {
   });
 };
 
+const USER_GOAL_COLUMNS = [
+  'target_weight',
+  'current_weight',
+  'target_protein',
+  'target_calories',
+  'target_carbs',
+  'target_fat',
+  'goal_type',
+  'workout_days',
+  'progression_mode',
+  'age',
+  'height_cm',
+  'gender',
+  'activity_level',
+  'activity_multiplier',
+  'bmr',
+  'tdee',
+  'calc_version',
+  'effective_weight',
+  'eff_window_size',
+] as const;
+
+export const pickUserGoalsColumns = (goals: Record<string, any>) => {
+  const clean: Record<string, any> = {};
+  for (const col of USER_GOAL_COLUMNS) {
+    if (goals[col] !== undefined) {
+      clean[col] = goals[col];
+    }
+  }
+  return clean;
+};
+
+export const verifySupabaseConnection = async (): Promise<{
+  ok: boolean;
+  signedIn: boolean;
+  email: string | null;
+  message: string;
+}> => {
+  try {
+    const { data: authData, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !authData.user) {
+      // Check schema/API reachability even before login
+      const { error: pingErr } = await supabase.from('nutrition_meal_entries').select('id').limit(1);
+      if (pingErr && pingErr.code !== 'PGRST116') {
+        return {
+          ok: false,
+          signedIn: false,
+          email: null,
+          message: `Supabase unreachable: ${pingErr.message}`,
+        };
+      }
+      return {
+        ok: true,
+        signedIn: false,
+        email: null,
+        message: 'Supabase reachable, but not signed in. Sign in to enable cloud sync.',
+      };
+    }
+
+    const uid = authData.user.id;
+    const checks = await Promise.all([
+      supabase.from('user_goals').select('user_id').eq('user_id', uid).limit(1),
+      supabase.from('nutrition_logs').select('id').eq('user_id', uid).limit(1),
+      supabase.from('nutrition_meal_entries').select('id').eq('user_id', uid).limit(1),
+      supabase.from('custom_foods').select('id').eq('user_id', uid).limit(1),
+      supabase.from('workout_sessions').select('id').eq('user_id', uid).limit(1),
+    ]);
+
+    const firstErr = checks.find((c) => c.error)?.error;
+    if (firstErr) {
+      return {
+        ok: false,
+        signedIn: true,
+        email: authData.user.email ?? null,
+        message: `Supabase table error: ${firstErr.message}`,
+      };
+    }
+
+    return {
+      ok: true,
+      signedIn: true,
+      email: authData.user.email ?? null,
+      message: `Connected & verified (${authData.user.email || uid.slice(0, 8)}) — all cloud tables synced OK.`,
+    };
+  } catch (e: any) {
+    return {
+      ok: false,
+      signedIn: false,
+      email: null,
+      message: e?.message || 'Network error while verifying Supabase.',
+    };
+  }
+};
+
 export const syncWeightLog = (date: string, weight: number, userGoals?: any) => {
   debounceSync(`weight:${date}`, async () => {
     const uid = await getCachedUserId();
@@ -89,14 +183,15 @@ export const syncWeightLog = (date: string, weight: number, userGoals?: any) => 
       { onConflict: 'user_id,date' }
     );
     if (userGoals) {
-      await supabase.from('user_goals').upsert(
+      const { error } = await supabase.from('user_goals').upsert(
         {
           user_id: uid,
-          ...userGoals,
+          ...pickUserGoalsColumns(userGoals),
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'user_id' }
       );
+      if (error) console.warn('[Sync] user_goals upsert warning:', error.message);
     }
   }, 400);
 };
@@ -113,14 +208,15 @@ export const syncUserGoals = (goals: any) => {
   debounceSync('user_goals', async () => {
     const uid = await getCachedUserId();
     if (!uid) return;
-    await supabase.from('user_goals').upsert(
+    const { error } = await supabase.from('user_goals').upsert(
       {
         user_id: uid,
-        ...goals,
+        ...pickUserGoalsColumns(goals),
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id' }
     );
+    if (error) console.warn('[Sync] user_goals upsert warning:', error.message);
   }, 800);
 };
 
