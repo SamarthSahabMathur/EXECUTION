@@ -233,15 +233,36 @@ const RoadmapTab = ({ tdee }: { tdee: number }) => {
 };
 
 const RulesTab = () => {
-  const [expandedIdx, setExpandedIdx] = useState<number | null>(0);
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const [showFullWarning, setShowFullWarning] = useState(false);
   return (
     <View>
       <View style={[styles.card, { borderLeftWidth: 3, borderLeftColor: Colors.error }]}>
-        <AppleText style={[styles.cardTitle, { color: Colors.error }]}>Medical & Training Safety Warning</AppleText>
-        <AppleText style={[styles.note, { color: Colors.textPrimary, marginBottom: 8 }]}>
-          {SAFETY_STOP_WARNING}
-        </AppleText>
-        <AppleText style={styles.note}>{MEDICAL_COACHING_DISCLAIMER}</AppleText>
+        <TouchableOpacity
+          onPress={() => setShowFullWarning((v) => !v)}
+          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+          activeOpacity={0.75}
+        >
+          <View style={{ flex: 1, marginRight: 8 }}>
+            <AppleText style={[styles.cardTitle, { color: Colors.error, marginBottom: 2 }]}>
+              Medical & Safety Notice
+            </AppleText>
+            <AppleText style={styles.note}>
+              Educational aid — stop if sharp joint pain, dizziness, or chest discomfort occurs.
+            </AppleText>
+          </View>
+          <AppleText style={{ fontSize: 12, fontWeight: '700', color: Colors.primary }}>
+            {showFullWarning ? 'Hide ▴' : 'Read ▾'}
+          </AppleText>
+        </TouchableOpacity>
+        {showFullWarning ? (
+          <View style={{ marginTop: 10 }}>
+            <AppleText style={[styles.note, { color: Colors.textPrimary, marginBottom: 8 }]}>
+              {SAFETY_STOP_WARNING}
+            </AppleText>
+            <AppleText style={styles.note}>{MEDICAL_COACHING_DISCLAIMER}</AppleText>
+          </View>
+        ) : null}
       </View>
 
       {RULES.map((r, i) => (

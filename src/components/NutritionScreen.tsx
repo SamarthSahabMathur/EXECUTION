@@ -77,6 +77,7 @@ export const NutritionScreen = ({
     suffix: string;
   } | null>(null);
   const [showMoreQuickAdds, setShowMoreQuickAdds] = useState(false);
+  const [showTargetInfo, setShowTargetInfo] = useState(false);
   const safeNavHeight = useBottomNavHeight() || 80;
 
   const { avgProtein, avgCals } = useMemo(() => {
@@ -183,9 +184,23 @@ export const NutritionScreen = ({
             <AppleText style={n.setupAction}>Setup</AppleText>
           </TouchableOpacity>
         ) : (
-          <View style={{ marginHorizontal: 20, marginBottom: 8 }}>
-            <AppleText style={n.estCaption}>{WEIGHT_CALIBRATION_DISCLAIMER}</AppleText>
-          </View>
+          <TouchableOpacity
+            onPress={() => setShowTargetInfo((v) => !v)}
+            style={{ marginHorizontal: 20, marginBottom: 8 }}
+            activeOpacity={0.75}
+          >
+            <AppleText style={n.estCaption}>
+              Estimated daily targets ·{' '}
+              <AppleText style={[n.estCaption, { color: Colors.primary, fontWeight: '600' }]}>
+                {showTargetInfo ? 'Hide note ▴' : 'How targets work ▾'}
+              </AppleText>
+            </AppleText>
+            {showTargetInfo ? (
+              <AppleText style={[n.estCaption, { marginTop: 4, lineHeight: 15 }]}>
+                {WEIGHT_CALIBRATION_DISCLAIMER}
+              </AppleText>
+            ) : null}
+          </TouchableOpacity>
         )}
 
         {/* ── MACRO DASHBOARD CARD ── */}

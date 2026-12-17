@@ -46,6 +46,7 @@ export const WeightLogScreen: React.FC<Props> = ({
   const [weightInput, setWeightInput] = useState<string>(
     weightLogs[todayStr] ? String(weightLogs[todayStr]) : ''
   );
+  const [showCalDisclaimer, setShowCalDisclaimer] = useState(false);
 
   // Sorted list of logged dates (ascending for analysis, descending for UI)
   const { sortedDesc, analysis, latestWeight, calibration } = useMemo(() => {
@@ -180,7 +181,14 @@ export const WeightLogScreen: React.FC<Props> = ({
                     style={{ marginTop: 10 }}
                   />
                 ) : null}
-                <AppleText style={styles.calDisclaimer}>{WEIGHT_CALIBRATION_DISCLAIMER}</AppleText>
+                <TouchableOpacity onPress={() => setShowCalDisclaimer((v) => !v)} style={{ marginTop: 6 }}>
+                  <AppleText style={{ fontSize: 11, fontWeight: '600', color: Colors.primary }}>
+                    {showCalDisclaimer ? 'Hide calibration note ▴' : 'About calorie estimates ▾'}
+                  </AppleText>
+                </TouchableOpacity>
+                {showCalDisclaimer ? (
+                  <AppleText style={styles.calDisclaimer}>{WEIGHT_CALIBRATION_DISCLAIMER}</AppleText>
+                ) : null}
               </View>
             </View>
 

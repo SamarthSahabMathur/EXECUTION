@@ -510,12 +510,19 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
           onPress={() => setShowFullNotice((v) => !v)}
           activeOpacity={0.75}
         >
-          <AppleText style={c.refNote} numberOfLines={showFullNotice ? undefined : 2}>
-            {NUTRITION_TRANSPARENCY_DISCLAIMER}
-          </AppleText>
-          <AppleText style={c.noticeToggle}>
-            {showFullNotice ? 'Hide full source note ▴' : 'Tap to read full IFCT/USDA source notice ▾'}
-          </AppleText>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <AppleText style={c.refNote}>
+              {showFullNotice ? 'Source & Estimate Notice' : 'IFCT / USDA references · ~EST varies by oil'}
+            </AppleText>
+            <AppleText style={c.noticeToggle}>
+              {showFullNotice ? 'Hide ▴' : 'Read ▾'}
+            </AppleText>
+          </View>
+          {showFullNotice ? (
+            <AppleText style={[c.refNote, { marginTop: 4 }]}>
+              {NUTRITION_TRANSPARENCY_DISCLAIMER}
+            </AppleText>
+          ) : null}
         </TouchableOpacity>
 
         <View style={c.catalogList}>

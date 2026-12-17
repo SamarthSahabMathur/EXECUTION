@@ -666,6 +666,7 @@ function ExecutionApp() {
   const [editCustomCalories, setEditCustomCalories] = useState<string>('');
   const [editCustomProtein, setEditCustomProtein] = useState<string>('');
   const [showTransparencyModal, setShowTransparencyModal] = useState(false);
+  const [showEstimateNote, setShowEstimateNote] = useState(false);
   const [authModalVisible, setAuthModalVisible] = useState(false);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [editingRoutineExercises, setEditingRoutineExercises] = useState<string[]>([]);
@@ -2089,7 +2090,7 @@ function ExecutionApp() {
                 <GoalControl label="CUSTOM PROTEIN" value={editCustomProtein ? `${editCustomProtein}g` : 'Auto'} onPress={() => { setGoalsModalConfig({ title: 'CUSTOM PROTEIN (0 = AUTO)', key: 'custom_prot', suffix: 'g', initial: parseInt(editCustomProtein, 10) || 0 }); setGoalsModalVisible(true); }} style={{ flex: 1 }} />
             </View>
 
-            <AppleCard style={{ marginTop: 20, backgroundColor: 'rgba(0,122,255,0.05)', borderColor: Colors.primary, borderWidth: 1 }}>
+            <AppleCard style={{ marginTop: 12, backgroundColor: 'rgba(0,122,255,0.05)', borderColor: Colors.primary, borderWidth: 1 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                     <View>
                         <AppleText variant="caption" color={Colors.primary}>EST. DAILY TARGET</AppleText>
@@ -2100,31 +2101,49 @@ function ExecutionApp() {
                         <AppleText style={{ fontSize: 24, fontWeight: '900' }} allowFontScaling={false}>{state.userGoals?.target_protein}g</AppleText>
                     </View>
                 </View>
-                <AppleText variant="caption" style={{ marginTop: 8, opacity: 0.7 }}>
-                  {WEIGHT_CALIBRATION_DISCLAIMER}
+                <AppleText variant="caption" style={{ marginTop: 8, opacity: 0.75 }}>
+                  Carbs ~{state.userGoals?.target_carbs ?? '-'}g · Fat ~{state.userGoals?.target_fat ?? '-'}g · BMR ~{state.userGoals?.bmr ?? '-'} · TDEE ~{state.userGoals?.tdee ?? '-'} kcal
                 </AppleText>
-                <AppleText variant="caption" style={{ marginTop: 4, opacity: 0.7 }}>
-                  Carbs ~{state.userGoals?.target_carbs ?? '-'}g · Fat ~{state.userGoals?.target_fat ?? '-'}g · BMR ~{state.userGoals?.bmr ?? '-'} kcal · TDEE ~{state.userGoals?.tdee ?? '-'} kcal
-                </AppleText>
+                <TouchableOpacity onPress={() => setShowEstimateNote((v) => !v)} style={{ marginTop: 6 }}>
+                  <AppleText variant="caption" color={Colors.primary} style={{ fontWeight: '700' }}>
+                    {showEstimateNote ? 'Hide estimate note ▴' : 'About estimate & 7-day calibration ▾'}
+                  </AppleText>
+                </TouchableOpacity>
+                {showEstimateNote ? (
+                  <AppleText variant="caption" style={{ marginTop: 6, opacity: 0.75, lineHeight: 17 }}>
+                    {WEIGHT_CALIBRATION_DISCLAIMER}
+                  </AppleText>
+                ) : null}
             </AppleCard>
 
-            <AppleCard style={{ marginTop: 8, backgroundColor: 'rgba(255,59,48,0.05)', borderColor: 'rgba(255,59,48,0.3)', borderWidth: 1 }}>
-                <AppleText variant="caption" style={{ fontWeight: '800', color: Colors.error, marginBottom: 6 }}>
-                  SAFETY, MEDICAL DISCLAIMER & TRANSPARENCY
-                </AppleText>
-                <AppleText variant="caption" style={{ marginBottom: 8, lineHeight: 17 }}>
-                  {SAFETY_STOP_WARNING}
-                </AppleText>
-                <AppleText variant="caption" style={{ marginBottom: 10, opacity: 0.75, lineHeight: 17 }}>
-                  {MEDICAL_COACHING_DISCLAIMER}
-                </AppleText>
-                <TouchableOpacity onPress={() => setShowTransparencyModal((v) => !v)}>
+            <AppleCard style={{ marginTop: 8 }}>
+                <TouchableOpacity
+                  onPress={() => setShowTransparencyModal((v) => !v)}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+                  activeOpacity={0.75}
+                >
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <AppleText variant="caption" style={{ fontWeight: '800', color: Colors.error }}>
+                      SAFETY, MEDICAL DISCLAIMER & HOW IT WORKS
+                    </AppleText>
+                    <AppleText variant="caption" style={{ opacity: 0.7, marginTop: 2 }}>
+                      {showTransparencyModal
+                        ? 'Tap to collapse'
+                        : 'Educational aid · stop if sharp pain or dizziness · tap to read'}
+                    </AppleText>
+                  </View>
                   <AppleText variant="caption" color={Colors.primary} style={{ fontWeight: '700' }}>
-                    {showTransparencyModal ? 'Hide How Estimates & Progression Work ▲' : 'How Estimates, 7-Day Calibration & Limits Work ▼'}
+                    {showTransparencyModal ? 'Hide ▴' : 'Read ▾'}
                   </AppleText>
                 </TouchableOpacity>
                 {showTransparencyModal ? (
-                  <View style={{ marginTop: 10, gap: 8 }}>
+                  <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E5E5EA', gap: 10 }}>
+                    <AppleText variant="caption" style={{ color: Colors.error, fontWeight: '600', lineHeight: 17 }}>
+                      {SAFETY_STOP_WARNING}
+                    </AppleText>
+                    <AppleText variant="caption" style={{ opacity: 0.8, lineHeight: 17 }}>
+                      {MEDICAL_COACHING_DISCLAIMER}
+                    </AppleText>
                     {TRANSPARENCY_FAQ.map((f) => (
                       <View key={f.title}>
                         <AppleText variant="caption" style={{ fontWeight: '700' }}>{f.title}</AppleText>
