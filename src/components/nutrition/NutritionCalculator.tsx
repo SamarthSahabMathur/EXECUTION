@@ -81,6 +81,7 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
   const [editingCustomFood, setEditingCustomFood] = useState<FoodItem | null>(null);
 
   const [isLogging, setIsLogging] = useState(false);
+  const [showFullNotice, setShowFullNotice] = useState(false);
   const loggingLockRef = useRef(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
@@ -504,9 +505,18 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
           })}
         </ScrollView>
 
-        <View style={c.disclaimerBox}>
-          <AppleText style={c.refNote}>{NUTRITION_TRANSPARENCY_DISCLAIMER}</AppleText>
-        </View>
+        <TouchableOpacity
+          style={c.disclaimerBox}
+          onPress={() => setShowFullNotice((v) => !v)}
+          activeOpacity={0.75}
+        >
+          <AppleText style={c.refNote} numberOfLines={showFullNotice ? undefined : 2}>
+            {NUTRITION_TRANSPARENCY_DISCLAIMER}
+          </AppleText>
+          <AppleText style={c.noticeToggle}>
+            {showFullNotice ? 'Hide full source note ▴' : 'Tap to read full IFCT/USDA source notice ▾'}
+          </AppleText>
+        </TouchableOpacity>
 
         <View style={c.catalogList}>
           {visibleFoods.length === 0 ? (
@@ -784,6 +794,7 @@ const c = StyleSheet.create({ // @allow-raw-styles
     marginBottom: 8,
   },
   refNote: { fontSize: 11, color: Colors.textSecondary, lineHeight: 15 },
+  noticeToggle: { fontSize: 11, fontWeight: '700', color: Colors.primary, marginTop: 4 },
   foodActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   iconAction: { padding: 6 },
   addFoodBtn: {

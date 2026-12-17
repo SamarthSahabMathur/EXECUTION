@@ -36,7 +36,7 @@ import {
 } from '../utils/storage';
 import { Colors, Shadows } from '../theme';
 import AppleText from './ui/AppleText';
-import { Timer, MoreVertical, Check, Star, FileText, Info, X, AlertTriangle } from 'lucide-react-native';
+import { Timer, MoreVertical, Check, Star, FileText, Info, X, AlertTriangle, TrendingUp, Award } from 'lucide-react-native';
 import { MEDICAL_COACHING_DISCLAIMER, SAFETY_STOP_WARNING } from '../utils/safety';
 import { Swipeable } from 'react-native-gesture-handler';
 import { useRenderTracker, useLayoutGuard, useFlashGuard, DEBUG_FLAGS } from '../utils/debug';
@@ -98,6 +98,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = memo(({
   const exerciseMeta = useMemo(() => getExerciseMeta(exercise.name), [exercise.name]);
   const exerciseGuide = useMemo(() => getExerciseGuide(exercise.name), [exercise.name]);
   const [guideVisible, setGuideVisible] = useState(false);
+  const [coachExpanded, setCoachExpanded] = useState(false);
   const isDuration = exerciseMeta.trackingType === 'duration';
   const isAssisted = exerciseMeta.trackingType === 'assisted_bodyweight';
   const mode = progressionMode || 'hypertrophy';
@@ -216,10 +217,10 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = memo(({
     : hasExceeded
     ? {
         message: isDuration
-          ? `🔥 Target hold reached — extend duration next session`
+          ? 'Target hold reached — extend duration next session'
           : exerciseMeta.trackingType === 'bodyweight_reps'
-          ? `🔥 Top reps hit — ready to progress next session`
-          : `🔥 Target reps hit — ready to increase weight next session`,
+          ? 'Top reps hit — ready to progress next session'
+          : 'Target reps hit — ready to increase weight next session',
         confidence: 1,
       }
     : lockedOverload;
@@ -350,8 +351,9 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = memo(({
 
       {/* ── COACHING INSIGHT (FROZEN MID-WORKOUT) ── */}
       {displayOverload && (
-        <View style={styles.coachInsight}>
-          <AppleText style={[styles.overloadTxt, { opacity: Math.max(0.6, displayOverload.confidence) }]}>
+        <View style={[styles.coachInsight, { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10 }]}>
+          <TrendingUp size={13} color={Colors.primary} />
+          <AppleText style={[styles.overloadTxt, { marginTop: 0, flex: 1, opacity: Math.max(0.65, displayOverload.confidence) }]}>
             {displayOverload.message}
           </AppleText>
         </View>
@@ -418,14 +420,29 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = memo(({
           {coachTarget.note ? (
             <AppleText style={[styles.overloadTxt, coachTarget.action === 'pain_hold' && { color: Colors.error }]}>{coachTarget.note}</AppleText>
           ) : null}
-          {coachTarget.reason ? (
-            <AppleText style={styles.coachDetail}>Why: {coachTarget.reason}</AppleText>
-          ) : null}
-          {coachTarget.fallback ? (
-            <AppleText style={styles.coachDetail}>Safety: {coachTarget.fallback}</AppleText>
-          ) : null}
-          {coachTarget.effortCue ? (
-            <AppleText style={styles.coachCue}>{coachTarget.effortCue}</AppleText>
+          {(coachTarget.reason || coachTarget.fallback || coachTarget.effortCue) ? (
+            <>
+              {coachTarget.action === 'pain_hold' || coachExpanded ? (
+                <View style={{ marginTop: 6 }}>
+                  {coachTarget.reason ? (
+                    <AppleText style={styles.coachDetail}>Why: {coachTarget.reason}</AppleText>
+                  ) : null}
+                  {coachTarget.fallback ? (
+                    <AppleText style={styles.coachDetail}>Safety: {coachTarget.fallback}</AppleText>
+                  ) : null}
+                  {coachTarget.effortCue ? (
+                    <AppleText style={styles.coachCue}>{coachTarget.effortCue}</AppleText>
+                  ) : null}
+                </View>
+              ) : null}
+              {coachTarget.action !== 'pain_hold' ? (
+                <TouchableOpacity onPress={() => setCoachExpanded((v) => !v)} style={{ marginTop: 6 }}>
+                  <AppleText style={styles.coachToggleTxt}>
+                    {coachExpanded ? 'Hide coaching details ▴' : 'Why & if heavy ▾'}
+                  </AppleText>
+                </TouchableOpacity>
+              ) : null}
+            </>
           ) : null}
         </View>
       )}
@@ -646,8 +663,9 @@ const SetRow = memo(({
             {set.type === 'W' ? 'W' : index}
           </AppleText>
           {isPB && (
-            <View style={styles.pbBadge}>
-              <AppleText style={styles.pbBadgeTxt}>🏆 PR +{pbPercentage}% ↑</AppleText>
+            <View style={[styles.pbBadge, { flexDirection: 'row', alignItems: 'center', gap: 3 }]}>
+              <Award size={10} color="#855E00" />
+              <AppleText style={styles.pbBadgeTxt}>PR +{pbPercentage}%</AppleText>
             </View>
           )}
         </TouchableOpacity>
@@ -938,6 +956,11 @@ const styles = StyleSheet.create({ // @allow-raw-styles
     color: '#636366',
     fontStyle: 'italic',
     marginTop: 4,
+  },
+  coachToggleTxt: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.primary,
   },
   guideOverlay: {
     flex: 1,

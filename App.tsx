@@ -120,7 +120,10 @@ import {
   Dumbbell, 
   RotateCcw, 
   Settings as SettingsIcon, 
-  Cloud, 
+  Cloud,
+  CloudOff,
+  CheckCircle2,
+  AlertCircle,
   ChevronRight,
   CheckCircle,
   TrendingDown,
@@ -610,7 +613,8 @@ function ExecutionApp() {
   const [routineName, setRoutineName] = useState('');
   const [routineExercises, setRoutineExercises] = useState<string[]>([]);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'offline'|'syncing'|'saved'>('offline');
-  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [syncToast, setSyncToast] = useState<{ type: 'syncing' | 'ok' | 'info' | 'error'; text: string } | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [syncVerifyResult, setSyncVerifyResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [isVerifyingSync, setIsVerifyingSync] = useState(false);
 
@@ -705,6 +709,7 @@ function ExecutionApp() {
              if (isMounted && userAuth.user) {
                   setSignedInEmail(userAuth.user.email ?? null);
                   setCloudSyncStatus('saved');
+                  setLastSyncedAt(Date.now());
                   await Promise.all([
                     fetchGoals(), 
                     fetchWeightLogs(),
@@ -965,21 +970,21 @@ function ExecutionApp() {
 
   const loadDashboard = async (force = false) => {
     setCloudSyncStatus('syncing');
-    setSyncToast('Syncing...');
+    setSyncToast({ type: 'syncing', text: 'Syncing with cloud...' });
     const start = Date.now();
 
     if (!force && start - lastFetchTime < 300000) {
       setCloudSyncStatus('saved');
-      setSyncToast('Sync Done');
-      setTimeout(() => setSyncToast(null), 1500);
+      setSyncToast({ type: 'ok', text: 'Cloud backup up to date' });
+      setTimeout(() => setSyncToast(null), 1600);
       return;
     }
 
     const uid = await getCachedUserId();
     if (!uid) {
       setCloudSyncStatus('offline');
-      setSyncToast('Sign in in Settings to sync');
-      setTimeout(() => setSyncToast(null), 2200);
+      setSyncToast({ type: 'info', text: 'Offline mode — tap Cloud Sync in Settings to sign in' });
+      setTimeout(() => setSyncToast(null), 2400);
       return;
     }
 
@@ -1073,14 +1078,15 @@ function ExecutionApp() {
       if (elapsed < 600) await new Promise(r => setTimeout(r, 600 - elapsed));
 
       setCloudSyncStatus('saved');
-      setSyncToast('Synced with Supabase ✓');
+      setLastSyncedAt(Date.now());
+      setSyncToast({ type: 'ok', text: 'Cloud sync complete' });
       setTimeout(() => setSyncToast(null), 2000);
       setLastFetchTime(Date.now());
     } catch (e: any) {
       console.error('[Sync] Dashboard load failed:', e);
       setCloudSyncStatus('offline');
-      setSyncToast(e?.message ? 'Sync failed — check connection' : 'Offline');
-      setTimeout(() => setSyncToast(null), 2500);
+      setSyncToast({ type: 'error', text: e?.message ? 'Cloud sync failed — saved locally' : 'Offline — saved locally' });
+      setTimeout(() => setSyncToast(null), 2600);
     }
  };
 
@@ -1319,20 +1325,37 @@ function ExecutionApp() {
         <View style={hStyles.topRow}>
           <AppleText style={hStyles.appTitle}>Execution</AppleText>
           <View style={hStyles.topIcons}>
-            <TouchableOpacity style={hStyles.iconBtn} onPress={() => loadDashboard(true)} activeOpacity={0.7}>
-              <AnimatedSyncIcon
-                isSyncing={cloudSyncStatus === 'syncing'}
-                color={
-                  cloudSyncStatus === 'syncing'
-                    ? Colors.primary
-                    : cloudSyncStatus === 'saved'
-                    ? Colors.success
-                    : '#8E8E93'
+            <TouchableOpacity
+              style={[
+                hStyles.syncPillBtn,
+                cloudSyncStatus === 'saved' && hStyles.syncPillSaved,
+                cloudSyncStatus === 'syncing' && hStyles.syncPillSyncing,
+              ]}
+              onPress={() => {
+                if (!signedInEmail && cloudSyncStatus === 'offline') {
+                  setAuthModalVisible(true);
+                } else {
+                  loadDashboard(true);
                 }
-              />
-              {cloudSyncStatus === 'saved' && (
-                <View style={hStyles.syncDot} />
+              }}
+              activeOpacity={0.75}
+            >
+              {cloudSyncStatus === 'syncing' ? (
+                <ActivityIndicator size="small" color={Colors.primary} style={{ transform: [{ scale: 0.72 }] }} />
+              ) : cloudSyncStatus === 'saved' ? (
+                <Cloud size={15} color="#248A3D" strokeWidth={2.3} />
+              ) : (
+                <CloudOff size={14} color="#636366" strokeWidth={2.2} />
               )}
+              <AppleText
+                style={[
+                  hStyles.syncPillTxt,
+                  cloudSyncStatus === 'saved' && { color: '#248A3D' },
+                  cloudSyncStatus === 'syncing' && { color: Colors.primary },
+                ]}
+              >
+                {cloudSyncStatus === 'syncing' ? 'Syncing' : cloudSyncStatus === 'saved' ? 'Synced' : 'Local'}
+              </AppleText>
             </TouchableOpacity>
             <TouchableOpacity style={hStyles.iconBtn} onPress={() => setView('SETTINGS')} activeOpacity={0.7}>
               <SettingsIcon size={20} color={Colors.textSecondary} />
@@ -1606,7 +1629,7 @@ function ExecutionApp() {
 
     return (
       <View style={styles.container}>
-        <View style={{ paddingHorizontal: 20, paddingTop: 60, paddingBottom: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <View style={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <AppleText style={{ fontSize: 32, fontWeight: '700' }}>History</AppleText>
           <TouchableOpacity
             style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,122,255,0.09)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, gap: 6 }}
@@ -1989,8 +2012,14 @@ function ExecutionApp() {
         >
           <AppleText variant="caption">← BACK</AppleText>
         </TouchableOpacity>
-        <AppleText variant="largeTitle" style={{ marginBottom: 24, marginTop: 8 }}>GOALS</AppleText>
-        
+        <AppleText variant="largeTitle" style={{ marginBottom: 4, marginTop: 8 }}>Settings</AppleText>
+        <AppleText variant="caption" style={{ marginBottom: 22, opacity: 0.7 }}>
+          Profile, targets, progression & cloud backup
+        </AppleText>
+
+        <AppleText variant="caption" style={{ fontWeight: '800', color: Colors.textSecondary, letterSpacing: 1, marginBottom: 10 }}>
+          BODY PROFILE & ACTIVITY
+        </AppleText>
         <View style={{ gap: 16 }}>
             <View style={{ flexDirection: 'row', gap: 12 }}>
                 <GoalControl label="WEIGHT" value={`${editWeight}kg`} onPress={() => { setGoalsModalConfig({ title: 'CURRENT WEIGHT', key: 'weight', suffix: 'kg', initial: parseFloat(editWeight)||70 }); setGoalsModalVisible(true); }} style={{ flex: 1 }} />
@@ -2032,6 +2061,9 @@ function ExecutionApp() {
             </View>
 
             <View>
+                <AppleText variant="caption" style={{ fontWeight: '800', color: Colors.textSecondary, letterSpacing: 1, marginTop: 8, marginBottom: 10 }}>
+                  GOALS & PROGRESSION
+                </AppleText>
                 <AppleText variant="caption" style={{ marginBottom: 8, fontWeight: '700' }}>MODE</AppleText>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                     {['cut', 'bulk', 'recomp', 'maintain'].map((m: any) => (
@@ -2104,35 +2136,92 @@ function ExecutionApp() {
                 ) : null}
             </AppleCard>
 
-            <AppleCard style={{ marginTop: 8 }}>
-                <AppleText variant="caption" style={{ fontWeight: '700', marginBottom: 6 }}>CLOUD SYNC ACCOUNT</AppleText>
-                <AppleText variant="caption" style={{ marginBottom: 12 }}>
-                  {signedInEmail ? `Signed in as ${signedInEmail}` : 'Offline mode — sign in to sync workouts & custom foods'}
+            <AppleText variant="caption" style={{ fontWeight: '800', color: Colors.textSecondary, letterSpacing: 1, marginTop: 8, marginBottom: 2 }}>
+              CLOUD SYNC & BACKUP
+            </AppleText>
+            <AppleCard style={{ marginTop: 0 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    {signedInEmail ? (
+                      <CheckCircle2 size={18} color="#248A3D" />
+                    ) : (
+                      <CloudOff size={18} color="#8E8E93" />
+                    )}
+                    <AppleText style={{ fontSize: 15, fontWeight: '700', color: Colors.textPrimary }}>
+                      {signedInEmail ? 'Cloud Sync Active' : 'Local Storage Only'}
+                    </AppleText>
+                  </View>
+                  <View style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 3,
+                    borderRadius: 10,
+                    backgroundColor: signedInEmail ? 'rgba(52,199,89,0.12)' : 'rgba(142,142,147,0.12)',
+                  }}>
+                    <AppleText style={{ fontSize: 11, fontWeight: '700', color: signedInEmail ? '#248A3D' : '#636366' }}>
+                      {signedInEmail ? 'Connected' : 'Offline'}
+                    </AppleText>
+                  </View>
+                </View>
+
+                <AppleText variant="caption" style={{ marginBottom: 4 }}>
+                  {signedInEmail ? `Signed in as ${signedInEmail}` : 'Sign in to back up workouts, custom foods & weight history.'}
                 </AppleText>
+                <AppleText variant="caption" style={{ opacity: 0.65, marginBottom: 14 }}>
+                  {lastSyncedAt
+                    ? `Last synced at ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${state.history.length} sessions · ${state.routines.length} routines`
+                    : `${state.history.length} workouts · ${state.routines.length} routines stored locally`}
+                </AppleText>
+
                 {!signedInEmail ? (
-                  <AppleButton title="SIGN IN / CREATE ACCOUNT" onPress={() => setAuthModalVisible(true)} style={{ marginBottom: 10 }} />
+                  <AppleButton title="Sign In / Create Account" onPress={() => setAuthModalVisible(true)} style={{ marginBottom: 10 }} />
                 ) : null}
                 <AppleButton
-                  title={isVerifyingSync ? 'VERIFYING SUPABASE...' : 'VERIFY SUPABASE CONNECTION'}
+                  title={isVerifyingSync ? 'Checking Cloud Sync...' : 'Sync & Verify Now'}
                   variant="secondary"
                   disabled={isVerifyingSync}
                   onPress={async () => {
                     setIsVerifyingSync(true);
                     setSyncVerifyResult(null);
                     const res = await verifySupabaseConnection();
-                    setIsVerifyingSync(false);
-                    setSyncVerifyResult({ ok: res.ok && res.signedIn, msg: res.message });
                     if (res.ok && res.signedIn) {
+                      await Promise.all([
+                        fetchGoals(),
+                        fetchWeightLogs(),
+                        fetchHistory(),
+                        fetchRoutines(),
+                        fetchNutritionLogs(),
+                      ]);
+                      setLastSyncedAt(Date.now());
                       setCloudSyncStatus('saved');
-                      setSyncToast('Supabase Verified ✓');
+                      setSyncVerifyResult({
+                        ok: true,
+                        msg: `Cloud backup verified (${res.email || 'Account'}) · Workouts, nutrition & custom foods are in sync.`,
+                      });
+                      setSyncToast({ type: 'ok', text: 'Cloud backup verified' });
                       setTimeout(() => setSyncToast(null), 2000);
+                    } else {
+                      setSyncVerifyResult({ ok: false, msg: res.message });
                     }
+                    setIsVerifyingSync(false);
                   }}
                 />
                 {syncVerifyResult ? (
-                  <View style={{ marginTop: 10, padding: 10, borderRadius: 10, backgroundColor: syncVerifyResult.ok ? 'rgba(52,199,89,0.12)' : 'rgba(255,149,0,0.12)' }}>
-                    <AppleText style={{ fontSize: 12, fontWeight: '600', color: syncVerifyResult.ok ? '#248A3D' : '#D97706' }}>
-                      {syncVerifyResult.ok ? '✓ ' : 'ℹ '}{syncVerifyResult.msg}
+                  <View style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    marginTop: 12,
+                    padding: 12,
+                    borderRadius: 12,
+                    backgroundColor: syncVerifyResult.ok ? 'rgba(52,199,89,0.10)' : 'rgba(255,149,0,0.10)',
+                  }}>
+                    {syncVerifyResult.ok ? (
+                      <CheckCircle2 size={16} color="#248A3D" />
+                    ) : (
+                      <AlertCircle size={16} color="#D97706" />
+                    )}
+                    <AppleText style={{ flex: 1, fontSize: 12, fontWeight: '600', color: syncVerifyResult.ok ? '#248A3D' : '#B45309', lineHeight: 17 }}>
+                      {syncVerifyResult.msg}
                     </AppleText>
                   </View>
                 ) : null}
@@ -2737,8 +2826,16 @@ function ExecutionApp() {
           ]);
           const check = await verifySupabaseConnection();
           setCloudSyncStatus(check.ok && check.signedIn ? 'saved' : 'offline');
-          setSyncVerifyResult({ ok: check.ok && check.signedIn, msg: check.message });
-          setSyncToast(check.ok ? 'Signed in & Synced ✓' : 'Sync Warning');
+          if (check.ok && check.signedIn) setLastSyncedAt(Date.now());
+          setSyncVerifyResult({
+            ok: check.ok && check.signedIn,
+            msg: check.ok && check.signedIn ? `Cloud backup connected (${check.email || 'Account'}).` : check.message,
+          });
+          setSyncToast(
+            check.ok && check.signedIn
+              ? { type: 'ok', text: 'Signed in & backed up' }
+              : { type: 'info', text: 'Signed in' }
+          );
           setTimeout(() => setSyncToast(null), 2200);
           replace('HOME');
         }}
@@ -2779,13 +2876,29 @@ function ExecutionApp() {
 
       {syncToast && (
         <View style={{ 
-          position: 'absolute', top: 50, alignSelf: 'center', 
-          backgroundColor: 'rgba(0,0,0,0.85)', paddingHorizontal: 22, paddingVertical: 12,
-          borderRadius: 24, zIndex: 99999, flexDirection: 'row', alignItems: 'center', gap: 10,
-          shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 10, elevation: 12
+          position: 'absolute', top: 52, alignSelf: 'center', 
+          backgroundColor: 'rgba(255,255,255,0.97)',
+          borderWidth: 1,
+          borderColor:
+            syncToast.type === 'ok'
+              ? 'rgba(52,199,89,0.28)'
+              : syncToast.type === 'error'
+              ? 'rgba(255,59,48,0.28)'
+              : 'rgba(0,0,0,0.08)',
+          paddingHorizontal: 16, paddingVertical: 10,
+          borderRadius: 24, zIndex: 99999, flexDirection: 'row', alignItems: 'center', gap: 8,
+          shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 8
         }}>
-          {syncToast === 'Syncing...' && <ActivityIndicator size="small" color="#FFF" />}
-          <AppleText style={{ color: '#FFF', fontWeight: '700', fontSize: 15 }}>{syncToast}</AppleText>
+          {syncToast.type === 'syncing' ? (
+            <ActivityIndicator size="small" color={Colors.primary} />
+          ) : syncToast.type === 'ok' ? (
+            <CheckCircle2 size={16} color="#248A3D" />
+          ) : syncToast.type === 'error' ? (
+            <AlertCircle size={16} color={Colors.error} />
+          ) : (
+            <CloudOff size={15} color="#636366" />
+          )}
+          <AppleText style={{ color: '#1C1C1E', fontWeight: '600', fontSize: 13 }}>{syncToast.text}</AppleText>
         </View>
       )}
     </ErrorBoundary>
@@ -2977,6 +3090,31 @@ const hStyles = StyleSheet.create({
     backgroundColor: Colors.success,
     borderWidth: 1.5,
     borderColor: '#FFF',
+  },
+  syncPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    backgroundColor: '#FFF',
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+      android: { elevation: 2 },
+      default: { boxShadow: '0 2px 8px rgba(0,0,0,0.06)' },
+    }),
+  },
+  syncPillSaved: {
+    backgroundColor: 'rgba(52,199,89,0.12)',
+  },
+  syncPillSyncing: {
+    backgroundColor: 'rgba(0,122,255,0.10)',
+  },
+  syncPillTxt: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#636366',
   },
   scoreTrendRow: {
     flexDirection: 'row',
