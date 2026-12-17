@@ -1,6 +1,6 @@
-import * as Print from 'expo-print';
+ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { AppState, volume, EXERCISES } from './storage';
+import { AppState, volume, EXERCISES, getExerciseMeta, computeExerciseSessionMetrics } from './storage';
 
 /**
  * generateWorkoutReport
@@ -68,7 +68,7 @@ export const generateWorkoutReport = async (state: AppState, singleDayId?: strin
               
               <div class="session-meta">
                 ${day.fatigue ? `<span>FATIGUE: <span class="stat-box">${day.fatigue}/10</span></span>` : ''}
-                ${day.exercises.length ? `<span>VOLUME: <span class="stat-box">${Math.round(day.exercises.reduce((v: number, e: any) => v + e.sets.reduce((sv: number, s: any) => s.completed ? sv + volume(s.weight, s.reps) : sv, 0), 0))}kg</span></span>` : ''}
+                ${day.exercises.length ? `<span>VOLUME: <span class="stat-box">${Math.round(day.exercises.reduce((v: number, e: any) => v + computeExerciseSessionMetrics(e.sets || [], getExerciseMeta(e.name), state.userGoals?.current_weight).totalVolume, 0))}kg</span></span>` : ''}
               </div>
 
               ${day.notes ? `<div class="ex-notes"><b>Session Note:</b> ${day.notes}</div>` : ''}
@@ -125,7 +125,7 @@ export const generateWorkoutReport = async (state: AppState, singleDayId?: strin
                   return `
                     <tr>
                       <td style="font-weight: bold;">${name}</td>
-                      <td>${pb.bestWeight ? `${pb.bestWeight.weight}kg × ${pb.bestWeight.reps}` : '-'}</td>
+                      <td>${pb.bestWeight ? `${pb.bestWeight.weight}kg × ${pb.bestWeight.reps}` : pb.bestBodyweightReps ? `${pb.bestBodyweightReps.reps} BW reps` : pb.bestDuration ? `${pb.bestDuration.duration}s hold` : '-'}</td>
                       <td>${pb.bestVolume ? Math.round(volume(pb.bestVolume.weight, pb.bestVolume.reps)) : '-'}</td>
                       <td class="stat-box">${pb.bestWeight?.estimated1RM || '-'}kg</td>
                     </tr>

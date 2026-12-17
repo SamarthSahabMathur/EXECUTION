@@ -38,6 +38,11 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+# JVM crash logs
+hs_err_pid*.log
+replay_pid*.log
+
 # generated native folders
 /ios
 /android
+/android_backup

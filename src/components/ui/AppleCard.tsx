@@ -1,0 +1,41 @@
+import React from "react";
+import { View, StyleSheet, ViewStyle, StyleProp } from "react-native";
+import { Colors, Radius, Spacing, Shadows } from "../../theme";
+
+interface Props {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  onLayout?: (e: any) => void;
+  renderToHardwareTextureAndroid?: boolean;
+  shouldRasterizeIOS?: boolean;
+}
+
+const AppleCard: React.FC<Props> = ({ 
+  children, 
+  style,
+  onLayout,
+  renderToHardwareTextureAndroid, 
+  shouldRasterizeIOS 
+}) => {
+  return (
+    <View 
+      style={[styles.card, style]} 
+      onLayout={onLayout}
+      renderToHardwareTextureAndroid={renderToHardwareTextureAndroid}
+      shouldRasterizeIOS={shouldRasterizeIOS}
+    >
+      {children}
+    </View>
+  );
+};
+
+export default AppleCard;
+
+const styles = StyleSheet.create({ // @allow-raw-styles
+  card: {
+    backgroundColor: Colors.card,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    ...Shadows.sm,
+  },
+});

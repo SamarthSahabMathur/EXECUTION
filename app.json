@@ -2,15 +2,15 @@
   "expo": {
     "name": "Execution",
     "slug": "execution",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0A0A0A"
+      "backgroundColor": "#F6F8FF"
     },
     "ios": {
       "supportsTablet": false,
@@ -19,10 +19,14 @@
     },
     "android": {
       "package": "com.execution.app",
-      "versionCode": 3,
+      "versionCode": 4,
+      "softwareKeyboardLayoutMode": "pan",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0A0A0A"
+        "backgroundColor": "#F6F8FF"
+      },
+      "navigationBar": {
+        "backgroundColor": "transparent"
       }
     },
     "web": {
@@ -35,9 +39,9 @@
     },
     "extra": {
       "eas": {
-        "projectId": "07ba47b4-0691-4204-b9a0-608ebbcfad40"
+        "projectId": "35df8ad0-27b0-4e9a-9bd1-726d9dcaafc9"
       }
     },
-    "owner": "samarthmathur06"
+    "owner": "sam062001"
   }
 }

@@ -3,12 +3,26 @@
     "appVersionSource": "remote"
   },
   "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://execution-vjen.onrender.com",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://mopkwerrydznpwyfbitw.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_pUfsgA7IM8wf_y6PotcEKA_i0eq2vT5"
+      }
+    },
     "preview": {
       "android": {
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://execution-vjen.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://execution-vjen.onrender.com",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://mopkwerrydznpwyfbitw.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_pUfsgA7IM8wf_y6PotcEKA_i0eq2vT5"
       }
     },
     "production": {
@@ -16,7 +30,9 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://execution-vjen.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://execution-vjen.onrender.com",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://mopkwerrydznpwyfbitw.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_pUfsgA7IM8wf_y6PotcEKA_i0eq2vT5"
       }
     }
   }

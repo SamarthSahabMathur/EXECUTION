@@ -1,92 +1,48 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { UserGoals } from './nutrition';
+import {
+  EXERCISES,
+  ExerciseInfo,
+  EquipmentType,
+  ExerciseType,
+  TrackingType,
+  EQUIPMENT_INCREMENTS,
+  volume,
+  oneRepMax,
+  normalizeName,
+  resolveId,
+  getExerciseMeta,
+  roundToIncrement,
+  computeSetEffectiveLoad,
+  computeSetVolume,
+  computeExerciseSessionMetrics,
+  getExerciseGuide,
+  FAILURE_EDUCATION,
+} from './exerciseDb';
+
+export {
+  EXERCISES,
+  ExerciseInfo,
+  EquipmentType,
+  ExerciseType,
+  TrackingType,
+  EQUIPMENT_INCREMENTS,
+  volume,
+  oneRepMax,
+  normalizeName,
+  resolveId,
+  getExerciseMeta,
+  roundToIncrement,
+  computeSetEffectiveLoad,
+  computeSetVolume,
+  computeExerciseSessionMetrics,
+  getExerciseGuide,
+  FAILURE_EDUCATION,
+};
 
 const STORAGE_KEY = '@gym_notebook_state';
 const MIGRATION_KEY = 'migration_v2_status';
 const TMP_STORAGE_KEY = 'appState_v2_tmp';
-
-/**
- * ── CANONICAL EXERCISE DATABASE ──
- */
-export interface ExerciseInfo {
-  id: string;
-  name: string;
-  category: string;
-  muscle: string;
-  restTime?: number;
-}
-
-export const EXERCISES: ExerciseInfo[] = [
-  // PUSH (Chest, Shoulders, Triceps)
-  { id: "bench_press", name: "Bench Press", category: "Push", muscle: "Chest" },
-  { id: "incline_bench_press", name: "Incline Bench Press", category: "Push", muscle: "Chest" },
-  { id: "decline_bench_press", name: "Decline Bench Press", category: "Push", muscle: "Chest" },
-  { id: "dumbbell_press", name: "Dumbbell Press", category: "Push", muscle: "Chest" },
-  { id: "incline_dumbbell_press", name: "Incline Dumbbell Press", category: "Push", muscle: "Chest" },
-  { id: "chest_fly", name: "Chest Fly", category: "Push", muscle: "Chest" },
-  { id: "machine_chest_press", name: "Machine Chest Press", category: "Push", muscle: "Chest" },
-  { id: "pec_deck_fly", name: "Pec Deck Fly", category: "Push", muscle: "Chest" },
-  { id: "cable_fly", name: "Cable Fly", category: "Push", muscle: "Chest" },
-
-  { id: "overhead_press", name: "Overhead Press", category: "Push", muscle: "Shoulders" },
-  { id: "dumbbell_shoulder_press", name: "Dumbbell Shoulder Press", category: "Push", muscle: "Shoulders" },
-  { id: "arnold_press", name: "Arnold Press", category: "Push", muscle: "Shoulders" },
-  { id: "machine_shoulder_press", name: "Machine Shoulder Press", category: "Push", muscle: "Shoulders" },
-  { id: "lateral_raise", name: "Lateral Raise", category: "Push", muscle: "Shoulders" },
-  { id: "front_raise", name: "Front Raise", category: "Push", muscle: "Shoulders" },
-  { id: "upright_row", name: "Upright Row", category: "Push", muscle: "Shoulders" },
-
-  { id: "tricep_pushdown", name: "Tricep Pushdown", category: "Push", muscle: "Triceps" },
-  { id: "overhead_tricep_extension", name: "Overhead Tricep Extension", category: "Push", muscle: "Triceps" },
-  { id: "skull_crusher", name: "Skull Crusher", category: "Push", muscle: "Triceps" },
-  { id: "close_grip_bench_press", name: "Close Grip Bench Press", category: "Push", muscle: "Triceps" },
-  { id: "dips", name: "Dips", category: "Push", muscle: "Triceps" },
-
-  // PULL (Back, Biceps)
-  { id: "pull_up", name: "Pull Up", category: "Pull", muscle: "Back" },
-  { id: "lat_pulldown", name: "Lat Pulldown", category: "Pull", muscle: "Back" },
-  { id: "barbell_row", name: "Barbell Row", category: "Pull", muscle: "Back" },
-  { id: "dumbbell_row", name: "Dumbbell Row", category: "Pull", muscle: "Back" },
-  { id: "seated_cable_row", name: "Seated Cable Row", category: "Pull", muscle: "Back" },
-  { id: "t_bar_row", name: "T-Bar Row", category: "Pull", muscle: "Back" },
-  { id: "chest_supported_row", name: "Chest Supported Row", category: "Pull", muscle: "Back" },
-  { id: "face_pull", name: "Face Pull", category: "Pull", muscle: "Back" },
-  { id: "reverse_fly", name: "Reverse Fly", category: "Pull", muscle: "Back" },
-
-  { id: "barbell_curl", name: "Barbell Curl", category: "Pull", muscle: "Biceps" },
-  { id: "dumbbell_curl", name: "Dumbbell Curl", category: "Pull", muscle: "Biceps" },
-  { id: "hammer_curl", name: "Hammer Curl", category: "Pull", muscle: "Biceps" },
-  { id: "preacher_curl", name: "Preacher Curl", category: "Pull", muscle: "Biceps" },
-  { id: "cable_curl", name: "Cable Curl", category: "Pull", muscle: "Biceps" },
-  { id: "concentration_curl", name: "Concentration Curl", category: "Pull", muscle: "Biceps" },
-
-  // LEGS
-  { id: "squat", name: "Squat", category: "Legs", muscle: "Quads" },
-  { id: "leg_press", name: "Leg Press", category: "Legs", muscle: "Quads" },
-  { id: "hack_squat", name: "Hack Squat", category: "Legs", muscle: "Quads" },
-  { id: "leg_extension", name: "Leg Extension", category: "Legs", muscle: "Quads" },
-  { id: "lunges", name: "Lunges", category: "Legs", muscle: "Quads" },
-  { id: "bulgarian_split_squat", name: "Bulgarian Split Squat", category: "Legs", muscle: "Quads" },
-
-  { id: "romanian_deadlift", name: "Romanian Deadlift", category: "Legs", muscle: "Hamstrings" },
-  { id: "leg_curl", name: "Leg Curl", category: "Legs", muscle: "Hamstrings" },
-  { id: "good_morning", name: "Good Morning", category: "Legs", muscle: "Hamstrings" },
-  { id: "hip_thrust", name: "Hip Thrust", category: "Legs", muscle: "Glutes" },
-  { id: "glute_bridge", name: "Glute Bridge", category: "Legs", muscle: "Glutes" },
-  { id: "deadlift", name: "Deadlift", category: "Legs", muscle: "Posterior Chain" },
-  { id: "standing_calf_raise", name: "Standing Calf Raise", category: "Legs", muscle: "Calves" },
-  { id: "seated_calf_raise", name: "Seated Calf Raise", category: "Legs", muscle: "Calves" },
-  { id: "calf_raise", name: "Calf Raise", category: "Legs", muscle: "Calves" },
-
-  // CORE
-  { id: "plank", name: "Plank", category: "Core", muscle: "Core" },
-  { id: "ab_wheel", name: "Ab Wheel Rollout", category: "Core", muscle: "Core" },
-  { id: "cable_crunch", name: "Cable Crunch", category: "Core", muscle: "Core" },
-  { id: "hanging_leg_raise", name: "Hanging Leg Raise", category: "Core", muscle: "Core" },
-  { id: "leg_raise", name: "Leg Raise", category: "Core", muscle: "Core" },
-  { id: "crunch", name: "Crunch", category: "Core", muscle: "Core" },
-  { id: "russian_twist", name: "Russian Twist", category: "Core", muscle: "Core" },
-  { id: "mountain_climber", name: "Mountain Climber", category: "Core", muscle: "Core" }
-];
 
 /**
  * ── DATA TYPES ──
@@ -97,6 +53,23 @@ export interface WorkoutSet {
   reps: number;
   completed: boolean;
   type: 'N' | 'W' | 'D' | 'F'; // N=Normal, W=Warmup, D=Drop, F=Failure
+  duration?: number; // seconds for duration-based exercises
+  assistanceWeight?: number; // kg assistance for assisted bodyweight exercises
+  distance?: number; // distance tracking
+}
+
+export interface PlannedSet {
+  targetReps: number;
+  targetWeight?: number;
+}
+
+export interface PlannedExercise {
+  exerciseId: string;      // canonical ID from EXERCISES
+  exerciseName: string;    // display name
+  sets: PlannedSet[];
+  restTime: number;        // seconds
+  notes?: string;
+  order: number;
 }
 
 export interface Exercise {
@@ -105,6 +78,9 @@ export interface Exercise {
   sets: WorkoutSet[];
   restTime: number; // in seconds
   notes?: string;
+  isStarred?: boolean;
+  reportedPain?: boolean;
+  order?: number;
 }
 
 export interface WorkoutDay {
@@ -115,6 +91,8 @@ export interface WorkoutDay {
   startTime?: number | null; // tracking duration
   endTime?: number | null;
   fatigue?: number; // 1-10 scale
+  sleepHours?: number;
+  symptomAlert?: boolean;
   notes?: string;
 }
 
@@ -129,6 +107,29 @@ export interface Routine {
   id: string;
   name: string;
   plannedExercises: string[]; // array of canonical exercise names
+  plannedDetails?: PlannedExercise[];
+}
+
+export interface PersonalBestEntry {
+  bestWeight?: PB;
+  bestVolume?: PB;
+  best1RM?: PB;
+  bestBodyweightReps?: PB;
+  bestDuration?: { duration: number; date: number };
+  bestWeightPerRepRange: { [reps: number]: PB };
+}
+
+export type PersonalBestsMap = {
+  [exerciseId: string]: PersonalBestEntry;
+};
+
+export interface DailyNutritionEntry {
+  protein: number;
+  calories: number;
+  carbs?: number;
+  fat?: number;
+  whey_taken: boolean;
+  eggs_count: number;
 }
 
 export interface AppState {
@@ -138,49 +139,44 @@ export interface AppState {
   history: WorkoutDay[];
   routines: Routine[];
   customExercises: ExerciseInfo[];
-  personalBests: { 
-    [exerciseId: string]: { 
-      bestWeight?: PB; 
-      bestVolume?: PB; 
-      bestWeightPerRepRange: { [reps: number]: PB };
-    } 
+  personalBests: PersonalBestsMap;
+  baselinePersonalBests?: PersonalBestsMap;
+  userGoals?: UserGoals;
+  nutritionLogs?: {
+    [date: string]: DailyNutritionEntry;
   };
+  weightLogs?: {
+    [date: string]: number;
+  };
+  restDays?: {
+    [date: string]: boolean;
+  };
+  syncing?: boolean;
 }
 
 /**
  * ── SOVEREIGN HELPERS ──
  */
-export const volume = (w: number, r: number) => 
-  Math.round((Number(w) * Number(r)) * 1000) / 1000;
 
-export const oneRepMax = (w: number, r: number) => {
-  if (r === 1) return w;
-  // Brzycki Formula
-  return Math.round(w / (1.0278 - (0.0278 * r)));
+export const generateUUID = () => {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
 };
 
-export const normalizeName = (name: string) => name.toLowerCase().trim();
+/**
+ * ── MIGRATION (V3 -> V4) ──
+ */
+export const migrateStateV4 = (oldState: any): AppState => {
+  if (oldState.version >= 4) return oldState;
 
-const ALIASES: { [key: string]: string } = {
-  "bench press": "bench_press",
-  "bench": "bench_press",
-  "barbell bench press": "bench_press",
-  "squat": "squat",
-  "deadlift": "deadlift",
-  "pull up": "pull_up",
-  "overhead press": "overhead_press"
-};
-
-export const resolveId = (name: string) => {
-  const norm = normalizeName(name);
-  if (ALIASES[norm]) return ALIASES[norm];
-  
-  // Exact match in DB
-  const match = EXERCISES.find(e => normalizeName(e.name) === norm);
-  if (match) return match.id;
-
-  // Fallback: Stable Slug
-  return norm.replace(/\s+/g, '_');
+  return {
+    ...oldState,
+    version: 4,
+    userGoals: oldState.userGoals || undefined,
+    nutritionLogs: oldState.nutritionLogs || {}
+  };
 };
 
 /**
@@ -240,7 +236,7 @@ export const migrateStateV2 = (oldState: any): any => {
     routines: oldState.routines || [],
     customExercises: oldState.customExercises || [],
     currentDay: {
-      id: Math.random().toString(36).substr(2, 9),
+      id: generateUUID(),
       name: oldState.currentDay?.name || 'Workout Session',
       date: typeof oldState.currentDay?.date === 'string' ? new Date(oldState.currentDay.date).getTime() : Date.now(),
       startTime: oldState.currentDay?.startTime || null,
@@ -253,7 +249,7 @@ export const migrateStateV2 = (oldState: any): any => {
     },
     history: (oldState.history || []).map((day: any) => ({
       ...day,
-      id: day.id || Math.random().toString(36).substr(2, 9),
+      id: day.id || generateUUID(),
       name: day.name || 'Workout Session',
       date: typeof day.date === 'string' ? new Date(day.date).getTime() : (day.date || Date.now()),
       startTime: day.startTime || null,
@@ -338,6 +334,10 @@ export const loadAppState = async (): Promise<AppState | null> => {
       // Persist the migration
       saveAppState(activeState);
     }
+    if (activeState.version < 4) {
+      activeState = migrateStateV4(activeState);
+      saveAppState(activeState);
+    }
 
     // Defensive Hydration Patch
     if (!activeState.routines) activeState.routines = [];
@@ -352,42 +352,102 @@ export const loadAppState = async (): Promise<AppState | null> => {
 };
 
 /**
- * ── 8. CLOUD SYNC ENGINE ──
+ * ── 8. SUPABASE RELATIONAL SYNC ENGINE ──
  */
-const DEVICE_ID_KEY = '@GymNtbk:DeviceId';
-// Priority: Expo Public Env (Render) > Local Fallback
-export const API_URL = process.env.EXPO_PUBLIC_API_URL 
-  ? `${process.env.EXPO_PUBLIC_API_URL}/api/sync` 
-  : 'http://localhost:3000/api/sync'; 
+import { supabase } from './supabase';
 
-export const getDeviceId = async (): Promise<string> => {
-  try {
-    let id = await AsyncStorage.getItem(DEVICE_ID_KEY);
-    if (!id) {
-      id = 'dev_' + Math.random().toString(36).substr(2, 10) + Date.now().toString(36);
-      await AsyncStorage.setItem(DEVICE_ID_KEY, id);
-    }
-    return id;
-  } catch (e) {
-    console.error('DeviceId Error:', e);
-    return 'dev_fallback';
-  }
+export const syncToCloud = async () => {
+    console.log('[Sync] Deprecated: Legacy sync triggered but ignored. Use targeted upserts instead.');
 };
 
-export const syncToCloud = async (state: AppState) => {
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export const saveSessionToSupabase = async (session: WorkoutDay) => {
   try {
-    const deviceId = await getDeviceId();
-    console.log(`[Sync] Triggering sync for ${deviceId}...`);
+    const { data: authData, error: authErr } = await supabase.auth.getUser();
+    if (authErr || !authData.user) {
+        // Silent fail — app saves locally and will sync later if user logs in
+        return;
+    }
+
+    const userId = authData.user.id;
+    const sessionId = UUID_REGEX.test(session.id) ? session.id : generateUUID();
+    const sessionDuration = session.endTime && session.startTime 
+      ? Math.floor((session.endTime - session.startTime) / 1000) 
+      : 0;
+      
+    let totalVol = 0;
+    let maxWeight = 0;
     
-    const res = await fetch(`${API_URL}/${deviceId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(state)
+    const setsPayload: any[] = [];
+    const baseSetsPayload: any[] = [];
+    
+    // Normalize and prepare relational payload (includes bodyweight/duration/warmup sets)
+    session.exercises.forEach(ex => {
+        const cleanName = ex.name.toLowerCase().trim();
+        ex.sets.forEach(set => {
+            const hasActivity = set.reps > 0 || (set.duration ?? 0) > 0;
+            if (set.completed && hasActivity) {
+                totalVol += volume(set.weight, set.reps);
+                if (set.weight > maxWeight) maxWeight = set.weight;
+                
+                baseSetsPayload.push({
+                   session_id: sessionId,
+                   user_id: userId,
+                   exercise: cleanName,
+                   reps: set.reps || set.duration || 0,
+                   weight: set.weight
+                });
+
+                setsPayload.push({
+                   session_id: sessionId,
+                   user_id: userId,
+                   exercise: cleanName,
+                   reps: set.reps || set.duration || 0,
+                   weight: set.weight,
+                   set_type: set.type || 'N',
+                   duration_sec: set.duration ?? null,
+                   assistance_weight: set.assistanceWeight ?? null,
+                });
+            }
+        });
     });
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    console.log('[Sync] Success');
-  } catch (e) {
-    console.warn('[Sync] Offline/Failed', e);
+    const sessionPayload = {
+        id: sessionId,
+        user_id: userId,
+        date: new Date(session.date).toISOString(), // Postgres robust timestamp mapping
+        name: session.name,
+        duration: sessionDuration,
+        total_volume: totalVol,
+        max_weight: maxWeight,
+        fatigue: session.fatigue || 5,
+        notes: session.notes || ''
+    };
+
+    // Upsert session
+    const { error: sessionErr } = await supabase
+        .from('workout_sessions')
+        .upsert(sessionPayload);
+        
+    if (sessionErr) throw sessionErr;
+
+    if (setsPayload.length > 0) {
+        const { error: delErr } = await supabase.from('workout_sets').delete().eq('session_id', sessionId);
+        if (delErr) throw delErr;
+        const { error: setsErr } = await supabase.from('workout_sets').insert(setsPayload);
+        if (setsErr) {
+            if (setsErr.code === 'PGRST204' || setsErr.message?.includes('set_type') || setsErr.message?.includes('duration_sec')) {
+                const { error: fallbackErr } = await supabase.from('workout_sets').insert(baseSetsPayload);
+                if (fallbackErr) throw fallbackErr;
+            } else {
+                throw setsErr;
+            }
+        }
+    }
+
+    console.log('[Sync] Relational push completed to Supabase -> session:', sessionId);
+  } catch (error) {
+    console.error('[Sync] Relational Sync Error:', error);
   }
 };

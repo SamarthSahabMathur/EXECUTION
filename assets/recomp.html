@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RECOMP — Training & Nutrition HQ</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;800;900&family=Barlow:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e0e10;
+    --surface: #16161a;
+    --card: #1c1c21;
+    --border: #2a2a33;
+    --accent: #f97316;
+    --accent2: #22d3ee;
+    --green: #4ade80;
+    --red: #f87171;
+    --yellow: #fbbf24;
+    --text: #e8e8ef;
+    --muted: #6b6b80;
+    --font-head: 'Barlow Condensed', sans-serif;
+    --font-body: 'Barlow', sans-serif;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* NOISE TEXTURE */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none; z-index: 0; opacity: 0.4;
+  }
+
+  /* NAV */
+  nav {
+    position: sticky; top: 0; z-index: 100;
+    background: rgba(14,14,16,0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 0;
+    padding: 0 24px;
+  }
+  .nav-brand {
+    font-family: var(--font-head);
+    font-weight: 900; font-size: 22px;
+    letter-spacing: 3px;
+    color: var(--accent);
+    padding: 14px 24px 14px 0;
+    border-right: 1px solid var(--border);
+    margin-right: 16px;
+  }
+  .nav-tabs { display: flex; gap: 2px; flex: 1; overflow-x: auto; }
+  .nav-tab {
+    font-family: var(--font-head);
+    font-weight: 700; font-size: 13px;
+    letter-spacing: 1.5px; text-transform: uppercase;
+    padding: 16px 18px;
+    border: none; background: none;
+    color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s; white-space: nowrap;
+  }
+  .nav-tab:hover { color: var(--text); }
+  .nav-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .nav-date {
+    font-family: var(--font-head); font-weight: 600;
+    font-size: 13px; letter-spacing: 1px;
+    color: var(--muted); padding-left: 16px;
+    border-left: 1px solid var(--border);
+    white-space: nowrap;
+  }
+
+  /* MAIN */
+  .page { display: none; padding: 28px 28px 80px; max-width: 1200px; margin: 0 auto; }
+  .page.active { display: block; animation: fadeIn 0.25s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* TYPOGRAPHY */
+  .page-title {
+    font-family: var(--font-head);
+    font-weight: 900; font-size: 48px;
+    letter-spacing: 2px; line-height: 1;
+    margin-bottom: 6px;
+  }
+  .page-sub { color: var(--muted); font-size: 14px; font-weight: 400; margin-bottom: 28px; }
+  .section-label {
+    font-family: var(--font-head);
+    font-weight: 700; font-size: 11px;
+    letter-spacing: 3px; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 12px;
+  }
+  h3 { font-family: var(--font-head); font-weight: 800; font-size: 22px; letter-spacing: 1px; }
+
+  /* CARDS */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px;
+  }
+  .card-accent { border-top: 2px solid var(--accent); }
+  .card-green { border-top: 2px solid var(--green); }
+  .card-blue { border-top: 2px solid var(--accent2); }
+
+  /* GRID */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  @media(max-width:768px) {
+    .grid-4 { grid-template-columns: repeat(2,1fr); }
+    .grid-3 { grid-template-columns: 1fr; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .page { padding: 16px 16px 80px; }
+  }
+
+  /* STAT CARDS */
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px; padding: 18px 20px;
+    position: relative; overflow: hidden;
+  }
+  .stat-card::after {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  }
+  .stat-card.orange::after { background: var(--accent); }
+  .stat-card.green::after { background: var(--green); }
+  .stat-card.blue::after { background: var(--accent2); }
+  .stat-card.yellow::after { background: var(--yellow); }
+  .stat-label { font-size: 11px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .stat-value { font-family: var(--font-head); font-weight: 900; font-size: 40px; line-height: 1; color: var(--text); }
+  .stat-unit { font-family: var(--font-head); font-size: 16px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+  .stat-target { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .stat-bar { height: 4px; background: var(--border); border-radius: 2px; margin-top: 10px; overflow: hidden; }
+  .stat-bar-fill { height: 100%; border-radius: 2px; transition: width 0.6s ease; }
+
+  /* BUTTONS */
+  .btn {
+    font-family: var(--font-head); font-weight: 700;
+    font-size: 13px; letter-spacing: 1.5px; text-transform: uppercase;
+    padding: 10px 20px; border-radius: 8px; border: none;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .btn-primary { background: var(--accent); color: #000; }
+  .btn-primary:hover { background: #fb923c; transform: translateY(-1px); }
+  .btn-ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .btn-sm { padding: 6px 14px; font-size: 11px; }
+  .btn-icon { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; }
+
+  /* INPUTS */
+  input, select, textarea {
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 14px; font-family: var(--font-body);
+    font-size: 14px; width: 100%;
+    transition: border-color 0.2s;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  input[type=number] { 
+    -moz-appearance: textfield; 
+    appearance: textfield;
+  }
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  label { font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); display: block; margin-bottom: 6px; }
+
+  /* WORKOUT TABLE */
+  .workout-table { width: 100%; border-collapse: collapse; }
+  .workout-table th {
+    font-family: var(--font-head); font-weight: 700; font-size: 11px;
+    letter-spacing: 2px; text-transform: uppercase; color: var(--muted);
+    padding: 8px 12px; text-align: left;
+    border-bottom: 1px solid var(--border);
+  }
+  .workout-table td { padding: 8px 12px; border-bottom: 1px solid rgba(42,42,51,0.5); vertical-align: middle; }
+  .workout-table tr:last-child td { border-bottom: none; }
+  .workout-table tr.completed td { opacity: 0.6; }
+  .set-num { font-family: var(--font-head); font-weight: 700; font-size: 18px; color: var(--muted); }
+  .set-input { width: 72px; text-align: center; }
+
+  /* CHECK TOGGLE */
+  .check-btn {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 2px solid var(--border); background: none;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    transition: all 0.2s; color: transparent; font-size: 14px;
+  }
+  .check-btn.done { background: var(--green); border-color: var(--green); color: #000; }
+
+  /* BADGE */
+  .badge {
+    display: inline-block; padding: 2px 8px; border-radius: 4px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.5px;
+  }
+  .badge-orange { background: rgba(249,115,22,0.15); color: var(--accent); }
+  .badge-green { background: rgba(74,222,128,0.12); color: var(--green); }
+  .badge-red { background: rgba(248,113,113,0.12); color: var(--red); }
+  .badge-blue { background: rgba(34,211,238,0.12); color: var(--accent2); }
+  .badge-yellow { background: rgba(251,191,36,0.12); color: var(--yellow); }
+
+  /* MESS CARD */
+  .mess-day-card { margin-bottom: 10px; }
+  .mess-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px;
+    border-radius: 8px; margin-bottom: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-size: 14px;
+  }
+  .mess-item.eat { border-left: 3px solid var(--green); }
+  .mess-item.skip { border-left: 3px solid var(--red); opacity: 0.65; }
+  .mess-item.limit { border-left: 3px solid var(--yellow); }
+  .mess-icon { font-size: 16px; flex-shrink: 0; }
+  .mess-name { flex: 1; font-weight: 500; }
+  .mess-note { font-size: 12px; color: var(--muted); }
+
+  /* PROTEIN FOOD LIST */
+  .food-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 0; border-bottom: 1px solid var(--border);
+  }
+  .food-row:last-child { border-bottom: none; }
+  .food-name { flex: 1; font-weight: 500; font-size: 14px; }
+  .food-protein { font-family: var(--font-head); font-weight: 800; font-size: 20px; color: var(--accent2); }
+  .food-eaten-toggle {
+    width: 36px; height: 20px; border-radius: 10px;
+    border: none; cursor: pointer; position: relative;
+    transition: background 0.2s; flex-shrink: 0;
+  }
+  .food-eaten-toggle.off { background: var(--border); }
+  .food-eaten-toggle.on { background: var(--green); }
+  .food-eaten-toggle::after {
+    content: ''; position: absolute; width: 14px; height: 14px;
+    background: white; border-radius: 50%; top: 3px;
+    transition: left 0.2s;
+  }
+  .food-eaten-toggle.off::after { left: 3px; }
+  .food-eaten-toggle.on::after { left: 19px; }
+
+  /* PROGRESS CHART */
+  .chart-wrap { position: relative; height: 200px; margin-top: 12px; }
+  canvas { width: 100% !important; }
+
+  /* WEIGHT LOG */
+  .weight-entry {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px;
+  }
+  .weight-date { font-size: 12px; color: var(--muted); width: 80px; flex-shrink: 0; }
+  .weight-val { font-family: var(--font-head); font-weight: 800; font-size: 22px; }
+  .weight-change { font-size: 12px; margin-left: auto; }
+
+  /* EXERCISE CARD */
+  .ex-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px; margin-bottom: 12px;
+  }
+  .ex-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .ex-name { font-family: var(--font-head); font-weight: 800; font-size: 18px; letter-spacing: 0.5px; }
+  .ex-meta { font-size: 12px; color: var(--muted); }
+
+  /* DAY SELECTOR */
+  .day-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+  .day-pill {
+    font-family: var(--font-head); font-weight: 700; font-size: 13px;
+    letter-spacing: 1px; padding: 8px 16px; border-radius: 20px;
+    border: 1px solid var(--border); background: none; color: var(--muted);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .day-pill:hover { border-color: var(--accent); color: var(--accent); }
+  .day-pill.active { background: var(--accent); border-color: var(--accent); color: #000; }
+  .day-pill.rest { border-color: var(--muted); }
+  .day-pill.rest.active { background: var(--muted); color: #000; }
+
+  /* RULE CARDS */
+  .rule-card {
+    border-left: 3px solid var(--accent);
+    padding: 10px 14px;
+    background: rgba(249,115,22,0.05);
+    border-radius: 0 8px 8px 0; margin-bottom: 8px;
+    font-size: 14px;
+  }
+
+  /* SCROLL BAR */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* DIVIDER */
+  .divider { height: 1px; background: var(--border); margin: 20px 0; }
+
+  /* NOTIFICATION */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px; z-index: 1000;
+    background: var(--green); color: #000;
+    font-family: var(--font-head); font-weight: 700; font-size: 14px; letter-spacing: 1px;
+    padding: 12px 20px; border-radius: 8px;
+    transform: translateY(80px); opacity: 0;
+    transition: all 0.3s ease; pointer-events: none;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+
+  /* HEADER ACCENT LINE */
+  .accent-line { display: inline-block; width: 40px; height: 3px; background: var(--accent); border-radius: 2px; margin-bottom: 14px; }
+
+  /* WEEK OVERVIEW */
+  .week-grid { display: grid; grid-template-columns: repeat(7,1fr); gap: 6px; margin-bottom: 20px; }
+  .week-day-cell {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 4px; text-align: center; cursor: pointer; transition: all 0.15s;
+  }
+  .week-day-cell:hover { border-color: var(--accent); }
+  .week-day-cell.today { border-color: var(--accent); background: rgba(249,115,22,0.08); }
+  .week-day-cell.has-data { border-color: var(--green); }
+  .week-day-name { font-size: 10px; font-weight: 600; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+  .week-day-num { font-family: var(--font-head); font-weight: 800; font-size: 20px; margin: 2px 0; }
+  .week-day-type { font-size: 9px; color: var(--muted); letter-spacing: 0.5px; }
+
+  .text-muted { color: var(--muted); }
+  .text-sm { font-size: 13px; }
+  .text-xs { font-size: 11px; }
+  .font-bold { font-weight: 700; }
+  .text-green { color: var(--green); }
+  .text-red { color: var(--red); }
+  .text-accent { color: var(--accent); }
+
+  /* MACRO BARS */
+  .macro-row { margin-bottom: 12px; }
+  .macro-label { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+  .macro-bar { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
+  .macro-fill { height: 100%; border-radius: 4px; transition: width 0.5s ease; }
+
+  /* TABS inside page */
+  .inner-tabs { display: flex; gap: 4px; margin-bottom: 20px; padding-bottom: 0; border-bottom: 1px solid var(--border); overflow-x: auto;}
+  .inner-tab {
+    font-family: var(--font-head); font-weight: 700; font-size: 13px; letter-spacing: 1px;
+    padding: 10px 16px; border: none; background: none; color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.15s; white-space: nowrap;
+  }
+  .inner-tab:hover { color: var(--text); }
+  .inner-tab.active { color: var(--accent2); border-bottom-color: var(--accent2); }
+  .inner-pane { display: none; }
+  .inner-pane.active { display: block; }
+
+  .chip { display: inline-block; background: rgba(255,255,255,0.05); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; font-size: 12px; margin-right: 4px; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav style="display:none;">
+  <div class="nav-brand">RECOMP</div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="showPage('dashboard')">Dashboard</button>
+    <button class="nav-tab" onclick="showPage('workout')">Workout</button>
+    <button class="nav-tab" onclick="showPage('nutrition')">Nutrition</button>
+    <button class="nav-tab" onclick="showPage('mess')">Mess Guide</button>
+    <button class="nav-tab" onclick="showPage('progress')">Progress</button>
+    <button class="nav-tab" onclick="showPage('plan')">Plan</button>
+  </div>
+  <div class="nav-date" id="navDate"></div>
+</nav>
+
+<div class="nav-tabs" style="padding: 10px; border-bottom: 1px solid var(--border); overflow-x: auto; position: sticky; top: 0; background: rgba(14,14,16,0.92); z-index: 1000; backdrop-filter: blur(10px);">
+  <button class="nav-tab active" onclick="showPage('dashboard')">Dashboard</button>
+  <button class="nav-tab" onclick="showPage('workout')">Workout</button>
+  <button class="nav-tab" onclick="showPage('nutrition')">Nutrition</button>
+  <button class="nav-tab" onclick="showPage('mess')">Mess Guide</button>
+  <button class="nav-tab" onclick="showPage('progress')">Progress</button>
+  <button class="nav-tab" onclick="showPage('plan')">Plan</button>
+</div>
+
+<!-- ═══════════════════ DASHBOARD ═══════════════════ -->
+<div id="page-dashboard" class="page active">
+  <div class="accent-line"></div>
+  <div class="page-title">TODAY'S <span style="color:var(--accent)">HQ</span></div>
+  <div class="page-sub" id="dashDateLine">Loading...</div>
+
+  <div class="grid-4 mb-5">
+    <div class="stat-card orange">
+      <div class="stat-label">Protein</div>
+      <div><span class="stat-value" id="dash-protein">0</span><span class="stat-unit">g</span></div>
+      <div class="stat-target">Target: 155g</div>
+      <div class="stat-bar"><div class="stat-bar-fill" id="dash-protein-bar" style="background:var(--accent);width:0%"></div></div>
+    </div>
+    <div class="stat-card green">
+      <div class="stat-label">Calories</div>
+      <div><span class="stat-value" id="dash-calories">0</span><span class="stat-unit">kcal</span></div>
+      <div class="stat-target" id="dash-cal-target">Target: 2550</div>
+      <div class="stat-bar"><div class="stat-bar-fill" id="dash-cal-bar" style="background:var(--green);width:0%"></div></div>
+    </div>
+    <div class="stat-card blue">
+      <div class="stat-label">Body Weight</div>
+      <div><span class="stat-value" id="dash-weight">—</span><span class="stat-unit">kg</span></div>
+      <div class="stat-target">Starting: 77.8 kg</div>
+      <div class="stat-bar"><div class="stat-bar-fill" id="dash-weight-bar" style="background:var(--accent2);width:50%"></div></div>
+    </div>
+    <div class="stat-card yellow">
+      <div class="stat-label">Today's Session</div>
+      <div class="stat-value" id="dash-session" style="font-size:24px;margin-top:4px">—</div>
+      <div class="stat-target" id="dash-session-sub">Log your workout</div>
+    </div>
+  </div>
+
+  <div class="grid-2 mb-5">
+    <!-- Quick log weight -->
+    <div class="card card-accent">
+      <div class="section-label">Quick Log — Weight</div>
+      <div style="display:flex;gap:10px;align-items:flex-end;">
+        <div style="flex:1">
+          <label>Today's Weight (kg)</label>
+          <input type="number" id="quickWeight" step="0.1" placeholder="77.8">
+        </div>
+        <button class="btn btn-primary" onclick="logWeight()">LOG</button>
+      </div>
+    </div>
+    <!-- Quick log protein -->
+    <div class="card card-blue">
+      <div class="section-label">Quick Log — Protein</div>
+      <div style="display:flex;gap:10px;align-items:flex-end;">
+        <div style="flex:1">
+          <label>Add Protein (g)</label>
+          <input type="number" id="quickProtein" step="1" placeholder="30">
+        </div>
+        <button class="btn btn-primary" onclick="addProtein()">ADD</button>
+      </div>
+      <div class="text-xs text-muted mt-3">Today logged: <span id="quickProteinTotal" style="color:var(--accent2);font-weight:700">0g</span> &nbsp;|&nbsp; <button class="btn btn-ghost btn-sm" onclick="resetProtein()">RESET DAY</button></div>
+    </div>
+  </div>
+
+  <!-- Macro overview -->
+  <div class="card mb-5">
+    <div class="section-label">Macro Progress Today</div>
+    <div class="macro-row">
+      <div class="macro-label"><span>Protein</span><span id="mp-protein">0 / 155g</span></div>
+      <div class="macro-bar"><div class="macro-fill" id="mf-protein" style="background:var(--accent);width:0%"></div></div>
+    </div>
+    <div class="macro-row">
+      <div class="macro-label"><span>Carbs</span><span id="mp-carbs">0 / 260g</span></div>
+      <div class="macro-bar"><div class="macro-fill" id="mf-carbs" style="background:var(--accent2);width:0%"></div></div>
+    </div>
+    <div class="macro-row">
+      <div class="macro-label"><span>Fats</span><span id="mp-fats">0 / 78g</span></div>
+      <div class="macro-bar"><div class="macro-fill" id="mf-fats" style="background:var(--yellow);width:0%"></div></div>
+    </div>
+    <div class="macro-row" style="margin-bottom:0">
+      <div class="macro-label"><span>Calories</span><span id="mp-calories">0 / 2550 kcal</span></div>
+      <div class="macro-bar"><div class="macro-fill" id="mf-calories" style="background:var(--green);width:0%"></div></div>
+    </div>
+    <div class="text-xs text-muted mt-3">Log macros manually:&nbsp;
+      <input type="number" placeholder="Carbs g" id="addCarbs" style="width:90px;display:inline-block;margin-bottom:8px" step="1">&nbsp;
+      <input type="number" placeholder="Fats g" id="addFats" style="width:80px;display:inline-block;margin-bottom:8px" step="1">&nbsp;
+      <button class="btn btn-ghost btn-sm" onclick="addMacros()">ADD</button>
+      <button class="btn btn-ghost btn-sm" style="margin-left:4px" onclick="resetMacros()">RESET</button>
+    </div>
+  </div>
+
+  <!-- Weekly overview -->
+  <div class="card">
+    <div class="section-label">This Week</div>
+    <div class="week-grid" id="weekGrid"></div>
+    <div style="display:flex;gap:16px;font-size:12px;color:var(--muted)">
+      <span>🟠 Today</span>
+      <span>🟢 Data logged</span>
+      <span>⚫ No data</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ WORKOUT ═══════════════════ -->
+<div id="page-workout" class="page">
+  <div class="accent-line"></div>
+  <div class="page-title">WORKOUT <span style="color:var(--accent)">LOG</span></div>
+  <div class="page-sub">Track sets, reps, and weight. Double progression model.</div>
+
+  <div class="day-pills" id="workoutDayPills"></div>
+
+  <div id="workoutContent"></div>
+</div>
+
+<!-- ═══════════════════ NUTRITION ═══════════════════ -->
+<div id="page-nutrition" class="page">
+  <div class="accent-line"></div>
+  <div class="page-title">NUTRITION <span style="color:var(--accent2)">TRACKER</span></div>
+  <div class="page-sub">Your protein sources, daily targets, and outside food guide.</div>
+
+  <div class="inner-tabs">
+    <button class="inner-tab active" onclick="showInnerTab('nt','sources')">Protein Sources</button>
+    <button class="inner-tab" onclick="showInnerTab('nt','targets')">Daily Targets</button>
+    <button class="inner-tab" onclick="showInnerTab('nt','timing')">Meal Timing</button>
+  </div>
+
+  <!-- Sources -->
+  <div id="nt-sources" class="inner-pane active">
+    <div class="grid-2">
+      <div class="card card-blue">
+        <div class="section-label">Outside Food — Tick What You Had Today</div>
+        <div id="outsideFoodList"></div>
+        <div class="divider"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="text-sm text-muted">Outside protein today:</span>
+          <span id="outsideProteinTotal" style="font-family:var(--font-head);font-weight:800;font-size:24px;color:var(--accent2)">0g</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-label">Mess Protein Sources</div>
+        <div id="messFoodList"></div>
+        <div class="divider"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="text-sm text-muted">Mess protein today:</span>
+          <span id="messProteinTotal" style="font-family:var(--font-head);font-weight:800;font-size:24px;color:var(--green)">0g</span>
+        </div>
+      </div>
+    </div>
+    <div class="card mt-3">
+      <div class="section-label">Total Protein Today</div>
+      <div style="display:flex;align-items:center;gap:20px">
+        <div>
+          <span style="font-family:var(--font-head);font-weight:900;font-size:56px;color:var(--accent)" id="totalProteinBig">0</span>
+          <span style="font-family:var(--font-head);font-size:24px;color:var(--muted)">/ 155g</span>
+        </div>
+        <div style="flex:1">
+          <div class="stat-bar" style="height:10px"><div class="stat-bar-fill" id="totalProteinBar" style="background:var(--accent);width:0%"></div></div>
+          <div id="proteinStatus" style="margin-top:8px;font-size:13px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Targets -->
+  <div id="nt-targets" class="inner-pane">
+    <div class="grid-2">
+      <div class="card card-accent">
+        <div class="section-label">Training Day Targets</div>
+        <div class="food-row"><div class="food-name">🔥 Calories</div><div class="food-protein" style="color:var(--accent)">2550 kcal</div></div>
+        <div class="food-row"><div class="food-name">🥩 Protein</div><div class="food-protein" style="color:var(--accent2)">155–160g</div></div>
+        <div class="food-row"><div class="food-name">🍚 Carbs</div><div class="food-protein" style="color:var(--green)">260–270g</div></div>
+        <div class="food-row"><div class="food-name">🥑 Fats</div><div class="food-protein" style="color:var(--yellow)">75–80g</div></div>
+      </div>
+      <div class="card">
+        <div class="section-label">Rest Day Targets</div>
+        <div class="food-row"><div class="food-name">🔥 Calories</div><div class="food-protein" style="color:var(--accent)">2350 kcal</div></div>
+        <div class="food-row"><div class="food-name">🥩 Protein</div><div class="food-protein" style="color:var(--accent2)">155–160g</div></div>
+        <div class="food-row"><div class="food-name">🍚 Carbs</div><div class="food-protein" style="color:var(--green)">210–220g</div></div>
+        <div class="food-row"><div class="food-name">🥑 Fats</div><div class="food-protein" style="color:var(--yellow)">75–80g</div></div>
+      </div>
+    </div>
+    <div class="card mt-3" style="overflow-x:auto;">
+      <div class="section-label">Protein Source Reference</div>
+      <table class="workout-table">
+        <thead><tr><th>Food</th><th>Quantity</th><th>Protein</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td>Chicken breast (cooked)</td><td>100g</td><td><span class="badge badge-blue">30g</span></td><td class="text-muted text-sm">Best non-veg</td></tr>
+          <tr><td>Eggs (whole)</td><td>1 egg</td><td><span class="badge badge-blue">6g</span></td><td class="text-muted text-sm">Daily staple</td></tr>
+          <tr><td>Whey protein</td><td>1 scoop (30g)</td><td><span class="badge badge-blue">24g</span></td><td class="text-muted text-sm">Non-negotiable</td></tr>
+          <tr><td>Paneer</td><td>100g</td><td><span class="badge badge-blue">18g</span></td><td class="text-muted text-sm">Best mess source</td></tr>
+          <tr><td>Greek yogurt / hung curd</td><td>200g</td><td><span class="badge badge-blue">14–17g</span></td><td class="text-muted text-sm">Good casein</td></tr>
+          <tr><td>Dal (cooked)</td><td>1 cup</td><td><span class="badge badge-blue">9g</span></td><td class="text-muted text-sm">Always take double</td></tr>
+          <tr><td>Rajma (cooked)</td><td>1 cup</td><td><span class="badge badge-blue">15g</span></td><td class="text-muted text-sm">Tuesday jackpot</td></tr>
+          <tr><td>Chhole</td><td>1 cup</td><td><span class="badge badge-blue">15g</span></td><td class="text-muted text-sm">Saturday jackpot</td></tr>
+          <tr><td>Soyabean sabji</td><td>1 cup</td><td><span class="badge badge-blue">17g</span></td><td class="text-muted text-sm">Best sabzi</td></tr>
+          <tr><td>Milk (whole)</td><td>200ml</td><td><span class="badge badge-blue">6–7g</span></td><td class="text-muted text-sm">Always take at breakfast</td></tr>
+          <tr><td>Peanut butter</td><td>2 tbsp</td><td><span class="badge badge-blue">8g</span></td><td class="text-muted text-sm">+ healthy fats</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Timing -->
+  <div id="nt-timing" class="inner-pane">
+    <div class="card">
+      <div class="section-label">Meal Timing Guide</div>
+      <div style="position:relative;padding-left:28px">
+        <div style="position:absolute;left:8px;top:10px;bottom:10px;width:2px;background:var(--border);border-radius:1px"></div>
+        <div id="mealTimeline"></div>
+      </div>
+    </div>
+    <div class="grid-2 mt-3">
+      <div class="card card-green">
+        <div class="section-label">5 Golden Rules</div>
+        <div class="rule-card">Hit 155g protein EVERY DAY. Non-negotiable.</div>
+        <div class="rule-card">Eat within 1–2 hrs of waking up. Don't skip breakfast.</div>
+        <div class="rule-card">More carbs on training days, especially pre/post workout.</div>
+        <div class="rule-card">Dal at EVERY lunch and dinner. Never skip it.</div>
+        <div class="rule-card">Rajma (Tue) + Chhole (Sat) = double serving both days.</div>
+      </div>
+      <div class="card">
+        <div class="section-label">Monthly Budget</div>
+        <div class="food-row"><div class="food-name">🥚 Eggs (5–6/day)</div><div class="food-protein" style="font-size:16px;color:var(--green)">₹500–600</div></div>
+        <div class="food-row"><div class="food-name">🥤 Whey (1.5kg tub)</div><div class="food-protein" style="font-size:16px;color:var(--green)">₹1500–2000</div></div>
+        <div class="food-row"><div class="food-name">🧀 Paneer (100g/day)</div><div class="food-protein" style="font-size:16px;color:var(--green)">₹750–900</div></div>
+        <div class="food-row"><div class="food-name">🥜 Peanut Butter</div><div class="food-protein" style="font-size:16px;color:var(--green)">₹250–300</div></div>
+        <div class="food-row" style="border-bottom:none"><div class="food-name" style="font-weight:700">Total</div><div class="food-protein" style="font-size:16px;color:var(--accent)">₹3000–4000</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MESS GUIDE ═══════════════════ -->
+<div id="page-mess" class="page">
+  <div class="accent-line"></div>
+  <div class="page-title">MESS <span style="color:var(--green)">GUIDE</span></div>
+  <div class="page-sub">What to eat, what to skip, and how much — every day of the week.</div>
+
+  <div class="day-pills" id="messDayPills"></div>
+  <div id="messContent"></div>
+</div>
+
+<!-- ═══════════════════ PROGRESS ═══════════════════ -->
+<div id="page-progress" class="page">
+  <div class="accent-line"></div>
+  <div class="page-title">PROGRESS <span style="color:var(--accent2)">TRACKER</span></div>
+  <div class="page-sub">Weight log, weekly averages, and recomposition indicators.</div>
+
+  <div class="grid-2 mb-4">
+    <div class="card card-blue">
+      <div class="section-label">Log Weight</div>
+      <div style="display:flex;gap:10px;align-items:flex-end">
+        <div style="flex:1"><label>Weight (kg)</label><input type="number" id="weightInput" step="0.1" placeholder="77.8"></div>
+        <div><label>Date</label><input type="date" id="weightDate"></div>
+        <button class="btn btn-primary" onclick="saveWeight()">LOG</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="section-label">Log Measurements</div>
+      <div class="grid-3" style="gap:8px">
+        <div><label>Waist (cm)</label><input type="number" id="mWaist" step="0.5" placeholder="82"></div>
+        <div><label>Chest (cm)</label><input type="number" id="mChest" step="0.5" placeholder="90"></div>
+        <div><label>Arm (cm)</label><input type="number" id="mArm" step="0.5" placeholder="32"></div>
+      </div>
+      <button class="btn btn-ghost btn-sm mt-3" onclick="saveMeasurements()">SAVE MEASUREMENTS</button>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="section-label">Weight Trend</div>
+    <div class="chart-wrap"><canvas id="weightChart"></canvas></div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="section-label">Weight Log History</div>
+      <div id="weightHistory" style="max-height:300px;overflow-y:auto"></div>
+    </div>
+    <div class="card card-green">
+      <div class="section-label">Adjustment Rules</div>
+      <div style="margin-bottom:12px">
+        <div class="badge badge-red mb-2">Weight drops &gt; 0.8 kg/week</div>
+        <div class="text-sm">→ Add 150 kcal (extra roti + dal, or banana + PB)</div>
+      </div>
+      <div style="margin-bottom:12px">
+        <div class="badge badge-yellow mb-2">Weight stalls for 3 weeks in deficit</div>
+        <div class="text-sm">→ First verify protein is hit. Then cut 100 kcal from carbs.</div>
+      </div>
+      <div style="margin-bottom:12px">
+        <div class="badge badge-orange mb-2">Strength stalling for 2 weeks</div>
+        <div class="text-sm">→ Check sleep + stress first. Then add 100–150 kcal on training days.</div>
+      </div>
+      <div>
+        <div class="badge badge-green mb-2">Normal recomposition</div>
+        <div class="text-sm">Scale may stay FLAT for weeks. Trust waist measurements + photos.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ PLAN ═══════════════════ -->
+<div id="page-plan" class="page">
+  <div class="accent-line"></div>
+  <div class="page-title">YOUR <span style="color:var(--accent)">PLAN</span></div>
+  <div class="page-sub">Complete recomposition blueprint — always available as reference.</div>
+
+  <div class="inner-tabs">
+    <button class="inner-tab active" onclick="showInnerTab('pl','profile')">Profile</button>
+    <button class="inner-tab" onclick="showInnerTab('pl','progression')">Progression</button>
+    <button class="inner-tab" onclick="showInnerTab('pl','roadmap')">12-Week Roadmap</button>
+    <button class="inner-tab" onclick="showInnerTab('pl','monitoring')">Monitoring</button>
+  </div>
+
+  <div id="pl-profile" class="inner-pane active">
+    <div class="grid-2">
+      <div class="card card-accent">
+        <div class="section-label">Your Stats</div>
+        <div class="food-row"><div class="food-name">Age</div><div class="food-protein" style="font-size:20px">24 yrs</div></div>
+        <div class="food-row"><div class="food-name">Height</div><div class="food-protein" style="font-size:20px">177 cm</div></div>
+        <div class="food-row"><div class="food-name">Starting Weight</div><div class="food-protein" style="font-size:20px">77.8 kg</div></div>
+        <div class="food-row"><div class="food-name">Est. Body Fat</div><div class="food-protein" style="font-size:20px">22–24%</div></div>
+        <div class="food-row"><div class="food-name">Lean Mass</div><div class="food-protein" style="font-size:20px">~59–60 kg</div></div>
+        <div class="food-row" style="border:none"><div class="food-name">TDEE</div><div class="food-protein" style="font-size:20px">~2850 kcal</div></div>
+      </div>
+      <div class="card">
+        <div class="section-label">Weekly Split</div>
+        <div class="mess-item eat"><span class="mess-icon">💪</span><div><div class="mess-name">Monday — Push A</div><div class="mess-note">Chest / Shoulders / Triceps</div></div></div>
+        <div class="mess-item eat"><span class="mess-icon">🦾</span><div><div class="mess-name">Tuesday — Pull A</div><div class="mess-note">Back / Biceps (+ Deadlift)</div></div></div>
+        <div class="mess-item eat"><span class="mess-icon">🦵</span><div><div class="mess-name">Wednesday — Legs A</div><div class="mess-note">Squat focus</div></div></div>
+        <div class="mess-item limit"><span class="mess-icon">😴</span><div><div class="mess-name">Thursday — REST</div><div class="mess-note">Recovery + eat at target</div></div></div>
+        <div class="mess-item eat"><span class="mess-icon">💪</span><div><div class="mess-name">Friday — Push B</div><div class="mess-note">Hypertrophy focus</div></div></div>
+        <div class="mess-item eat"><span class="mess-icon">🦾</span><div><div class="mess-name">Saturday — Pull B</div><div class="mess-note">Volume focus</div></div></div>
+        <div class="mess-item limit"><span class="mess-icon">🦵</span><div><div class="mess-name">Sunday — Legs B (optional)</div><div class="mess-note">RDL + BSS. Rest if fatigued.</div></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="pl-progression" class="inner-pane">
+    <div class="card mb-4" style="overflow-x:auto;">
+      <div class="section-label">Double Progression Model</div>
+      <table class="workout-table">
+        <thead><tr><th>Week</th><th>Exercise</th><th>Weight</th><th>Sets × Reps</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td class="set-num">1</td><td>Bench Press</td><td>60 kg</td><td>3 × 8</td><td><span class="badge badge-green">Start bottom of range</span></td></tr>
+          <tr><td class="set-num">2</td><td>Bench Press</td><td>60 kg</td><td>3 × 9</td><td><span class="badge badge-blue">+1 rep per set</span></td></tr>
+          <tr><td class="set-num">3</td><td>Bench Press</td><td>60 kg</td><td>3 × 10</td><td><span class="badge badge-blue">Progress</span></td></tr>
+          <tr><td class="set-num">4</td><td>Bench Press</td><td>60 kg</td><td>3 × 11</td><td><span class="badge badge-blue">Progress</span></td></tr>
+          <tr><td class="set-num">5</td><td>Bench Press</td><td>60 kg</td><td>3 × 12</td><td><span class="badge badge-yellow">Top of range!</span></td></tr>
+          <tr><td class="set-num">6</td><td>Bench Press</td><td>62.5 kg</td><td>3 × 8</td><td><span class="badge badge-orange">↑ Weight, reset reps</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid-2">
+      <div class="card card-green">
+        <div class="section-label">Progression Rules</div>
+        <div class="rule-card">Only increase weight when ALL sets hit top of rep range at 1–2 RIR</div>
+        <div class="rule-card">Upper body compounds: +2.5 kg increments</div>
+        <div class="rule-card">Lower body: +2.5–5 kg increments</div>
+        <div class="rule-card">Isolation: add reps first, then smallest weight available</div>
+        <div class="rule-card">NEVER sacrifice form to progress</div>
+      </div>
+      <div class="card">
+        <div class="section-label">RIR Guide</div>
+        <div class="food-row"><div class="food-name">Compound lifts</div><div class="food-protein" style="font-size:16px;color:var(--accent)">1–2 RIR</div></div>
+        <div class="food-row"><div class="food-name">Isolation exercises</div><div class="food-protein" style="font-size:16px;color:var(--accent)">0–1 RIR</div></div>
+        <div class="food-row"><div class="food-name">Deload sets</div><div class="food-protein" style="font-size:16px;color:var(--muted)">4–5 RIR</div></div>
+        <div class="food-row" style="border:none"><div class="food-name">Deload frequency</div><div class="food-protein" style="font-size:16px;color:var(--yellow)">Every 5th week</div></div>
+        <div class="divider"></div>
+        <div class="text-xs text-muted">RIR = Reps In Reserve. "2 RIR" means you could do 2 more reps before true failure.</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="pl-roadmap" class="inner-pane">
+    <div class="card">
+      <div class="section-label">12-Week Recomposition Roadmap</div>
+      <div id="roadmapTimeline"></div>
+    </div>
+    <div class="card mt-3 card-green">
+      <div class="section-label">Expected Results at 12 Weeks (Realistic)</div>
+      <div class="grid-4" style="margin-top:8px">
+        <div style="text-align:center;padding:12px;background:var(--surface);border-radius:8px">
+          <div style="font-family:var(--font-head);font-size:32px;font-weight:900;color:var(--green)">↓2–3%</div>
+          <div class="text-xs text-muted">Body Fat</div>
+        </div>
+        <div style="text-align:center;padding:12px;background:var(--surface);border-radius:8px">
+          <div style="font-family:var(--font-head);font-size:32px;font-weight:900;color:var(--accent2)">≈</div>
+          <div class="text-xs text-muted">Scale weight (may stay flat — normal)</div>
+        </div>
+        <div style="text-align:center;padding:12px;background:var(--surface);border-radius:8px">
+          <div style="font-family:var(--font-head);font-size:32px;font-weight:900;color:var(--accent)">↑BIG</div>
+          <div class="text-xs text-muted">All major lifts</div>
+        </div>
+        <div style="text-align:center;padding:12px;background:var(--surface);border-radius:8px">
+          <div style="font-family:var(--font-head);font-size:32px;font-weight:900;color:var(--yellow)">Visible</div>
+          <div class="text-xs text-muted">Flatter stomach, defined shoulders</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="pl-monitoring" class="inner-pane">
+    <div class="grid-2">
+      <div class="card card-accent">
+        <div class="section-label">Daily Tracking</div>
+        <div class="mess-item eat"><span class="mess-icon">⚖️</span><div><div class="mess-name">Body weight</div><div class="mess-note">Every morning, after toilet, before eating</div></div></div>
+        <div class="mess-item eat"><span class="mess-icon">🥩</span><div><div class="mess-name">Protein intake</div><div class="mess-note">HealthifyMe / log in this app</div></div></div>
+        <div class="mess-item eat"><span class="mess-icon">📓</span><div><div class="mess-name">Workout log</div><div class="mess-note">Every set: weight, reps</div></div></div>
+        <div class="mess-item eat"><span class="mess-icon">😴</span><div><div class="mess-name">Sleep hours</div><div class="mess-note">Target: 7–8 hours minimum</div></div></div>
+      </div>
+      <div class="card">
+        <div class="section-label">Overtraining Warning Signs</div>
+        <div class="mess-item skip"><span class="mess-icon">⚠️</span><div><div class="mess-name">Soreness lasting 4+ days</div></div></div>
+        <div class="mess-item skip"><span class="mess-icon">⚠️</span><div><div class="mess-name">Strength going DOWN consistently</div></div></div>
+        <div class="mess-item skip"><span class="mess-icon">⚠️</span><div><div class="mess-name">Poor sleep despite being tired</div></div></div>
+        <div class="mess-item skip"><span class="mess-icon">⚠️</span><div><div class="mess-name">Mood crashes, low motivation</div></div></div>
+        <div class="rule-card mt-3">If 3+ of these occur: Take a full deload week. Eat at maintenance (2,850 kcal). Sleep 8+ hours.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ═══════════════ DATA ═══════════════
+
+const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const DAY_TYPES = ['Push A','Pull A','Legs A','REST','Push B','Pull B','Legs B'];
+
+const WORKOUT_DATA = {
+  'Push A': {
+    color: 'var(--accent)',
+    exercises: [
+      { name: 'Barbell Bench Press', sets: 4, repRange: [5,8], rir: '1–2', rest: '3 min', type: 'compound' },
+      { name: 'Incline DB Press', sets: 3, repRange: [8,12], rir: '1–2', rest: '2 min', type: 'compound' },
+      { name: 'Overhead Press', sets: 3, repRange: [8,10], rir: '1–2', rest: '2.5 min', type: 'compound' },
+      { name: 'Lateral Raises', sets: 3, repRange: [15,20], rir: '0–1', rest: '60 sec', type: 'isolation' },
+      { name: 'Tricep Pushdown', sets: 3, repRange: [12,15], rir: '0–1', rest: '60 sec', type: 'isolation' },
+    ]
+  },
+  'Pull A': {
+    color: 'var(--accent2)',
+    exercises: [
+      { name: 'Deadlift', sets: 3, repRange: [4,6], rir: '2', rest: '3–4 min', type: 'compound' },
+      { name: 'Lat Pulldown / Pull-Up', sets: 3, repRange: [8,12], rir: '1–2', rest: '2 min', type: 'compound' },
+      { name: 'Barbell / Cable Row', sets: 3, repRange: [8,10], rir: '1–2', rest: '2 min', type: 'compound' },
+      { name: 'Face Pull', sets: 3, repRange: [15,20], rir: '0–1', rest: '60 sec', type: 'isolation' },
+      { name: 'Barbell Curl', sets: 3, repRange: [10,12], rir: '0–1', rest: '75 sec', type: 'isolation' },
+    ]
+  },
+  'Legs A': {
+    color: 'var(--green)',
+    exercises: [
+      { name: 'Barbell Squat', sets: 4, repRange: [5,8], rir: '1–2', rest: '3 min', type: 'compound' },
+      { name: 'Leg Press', sets: 3, repRange: [10,12], rir: '1–2', rest: '2 min', type: 'compound' },
+      { name: 'Leg Curl', sets: 3, repRange: [12,15], rir: '0–1', rest: '90 sec', type: 'isolation' },
+      { name: 'Calf Raises', sets: 4, repRange: [15,20], rir: '0', rest: '60 sec', type: 'isolation' },
+    ]
+  },
+  'REST': { color: 'var(--muted)', exercises: [] },
+  'Push B': {
+    color: 'var(--accent)',
+    exercises: [
+      { name: 'Incline DB Press', sets: 4, repRange: [8,12], rir: '1–2', rest: '2.5 min', type: 'compound' },
+      { name: 'Cable Fly / Pec Deck', sets: 3, repRange: [12,15], rir: '0–1', rest: '75 sec', type: 'isolation' },
+      { name: 'Lateral Raises', sets: 4, repRange: [15,20], rir: '0', rest: '60 sec', type: 'isolation' },
+      { name: 'OHP (Light)', sets: 2, repRange: [12,15], rir: '1', rest: '90 sec', type: 'isolation' },
+      { name: 'Overhead DB Tricep Ext', sets: 3, repRange: [10,12], rir: '0–1', rest: '75 sec', type: 'isolation' },
+    ]
+  },
+  'Pull B': {
+    color: 'var(--accent2)',
+    exercises: [
+      { name: 'Weighted Pull-Up / Lat Pulldown', sets: 4, repRange: [6,10], rir: '1–2', rest: '2.5 min', type: 'compound' },
+      { name: 'Seated Cable Row', sets: 3, repRange: [10,12], rir: '1–2', rest: '2 min', type: 'compound' },
+      { name: 'Rear Delt Fly', sets: 3, repRange: [15,20], rir: '0–1', rest: '60 sec', type: 'isolation' },
+      { name: 'Face Pull', sets: 2, repRange: [15,20], rir: '0–1', rest: '60 sec', type: 'isolation' },
+      { name: 'Hammer Curl', sets: 3, repRange: [10,12], rir: '0–1', rest: '75 sec', type: 'isolation' },
+    ]
+  },
+  'Legs B': {
+    color: 'var(--green)',
+    exercises: [
+      { name: 'Romanian Deadlift', sets: 3, repRange: [8,10], rir: '1–2', rest: '2.5 min', type: 'compound' },
+      { name: 'Bulgarian Split Squat', sets: 3, repRange: [8,10], rir: '1–2', rest: '2 min', type: 'compound' },
+      { name: 'Leg Press', sets: 2, repRange: [12,15], rir: '1', rest: '90 sec', type: 'compound' },
+      { name: 'Calf Raises', sets: 3, repRange: [15,20], rir: '0', rest: '60 sec', type: 'isolation' },
+    ]
+  }
+};
+
+const MESS_DATA = {
+  'Mon': {
+    type: 'Push A',
+    breakfast: [
+      { name: 'Uttapam (2 pieces) + Sambhar', action: 'eat', note: 'Good protein + carbs' },
+      { name: 'Sprouts (full serving)', action: 'eat', note: 'Always take' },
+      { name: 'Milk (1 glass)', action: 'eat', note: 'Always take' },
+      { name: 'Bread Jam Butter', action: 'skip', note: 'Low protein, skip' },
+    ],
+    lunch: [
+      { name: 'Palak Poori (1–2 max)', action: 'limit', note: 'Oily — limit to 1-2' },
+      { name: 'Dal — DOUBLE serving', action: 'eat', note: 'Core protein source' },
+      { name: 'Curd (full serving)', action: 'eat', note: 'Always take' },
+      { name: 'Rice + Roti (2)', action: 'eat', note: 'Training day, load carbs' },
+    ],
+    dinner: [
+      { name: 'Mix Veg', action: 'eat', note: 'Good' },
+      { name: 'Chana Dal — DOUBLE serving', action: 'eat', note: 'Best protein of dinner' },
+      { name: 'Rice + Roti (2)', action: 'eat', note: '' },
+      { name: 'Custard (dessert)', action: 'skip', note: 'Sugar, no protein' },
+    ],
+    outside: ['3 boiled eggs before breakfast (+18g)', '1 scoop whey mid-morning (+24g)', 'Banana + PB pre-workout', '1 scoop whey post-workout (+24g)', '100g paneer before bed (+18g)'],
+    proteinTarget: '~150g'
+  },
+  'Tue': {
+    type: 'Pull A',
+    breakfast: [
+      { name: 'Vermicelli / Sandwich (1 pc)', action: 'eat', note: 'Light breakfast' },
+      { name: 'Sprouts', action: 'eat', note: 'Always' },
+      { name: 'Milk', action: 'eat', note: 'Always' },
+    ],
+    lunch: [
+      { name: '⭐ RAJMA — DOUBLE serving', action: 'eat', note: 'BEST protein day! Max out' },
+      { name: 'Rice + Roti', action: 'eat', note: '' },
+      { name: 'Boondi Raita', action: 'eat', note: 'Extra protein' },
+      { name: 'Jeera Aloo', action: 'eat', note: 'Side dish fine' },
+    ],
+    dinner: [
+      { name: 'Lauki/Malai Kofta', action: 'limit', note: '1 serving fine' },
+      { name: 'Arhar Dal — DOUBLE serving', action: 'eat', note: 'Always double dal at dinner' },
+      { name: 'Rice + Roti', action: 'eat', note: '' },
+      { name: 'Sewai / Kheer (dessert)', action: 'skip', note: 'Sugar bomb, skip' },
+    ],
+    outside: ['3 boiled eggs before breakfast (+18g)', '1 scoop whey mid-morning (+24g)', '2 boiled eggs evening snack (+12g)', '1 glass milk before bed (+7g)'],
+    proteinTarget: '~150g'
+  },
+  'Wed': {
+    type: 'Legs A',
+    breakfast: [
+      { name: 'Idli (3–4) + Sambhar', action: 'eat', note: 'Great pre-training carbs' },
+      { name: 'Medu Wada (2) instead', action: 'eat', note: 'Alternative' },
+      { name: 'Sprouts + Milk', action: 'eat', note: 'Always' },
+    ],
+    lunch: [
+      { name: '⭐ Soyabean ki Sabji — DOUBLE', action: 'eat', note: 'Highest protein sabzi! Max out' },
+      { name: 'Moong Dal — DOUBLE', action: 'eat', note: 'Double today' },
+      { name: 'Jeera Rice + Roti', action: 'eat', note: 'Load carbs — leg day' },
+      { name: 'Creamy Cucumber Raita', action: 'eat', note: 'Extra protein' },
+    ],
+    dinner: [
+      { name: 'Butter Matar Masala', action: 'eat', note: 'Good' },
+      { name: 'Arhar Dal — DOUBLE', action: 'eat', note: 'Always double dal' },
+      { name: 'Rice + Roti', action: 'eat', note: '' },
+      { name: 'Gulab Jamun (dessert)', action: 'skip', note: 'Skip always' },
+    ],
+    outside: ['3 boiled eggs before breakfast (+18g)', '1 scoop whey mid-morning (+24g)', 'Banana + PB pre-workout (+8g)', '1 scoop whey post-workout (+24g)', '100g paneer before bed (+18g)'],
+    proteinTarget: '~155g'
+  },
+  'Thu': {
+    type: 'REST',
+    breakfast: [
+      { name: 'Bedhayi (1 only)', action: 'limit', note: 'Limit deep-fried' },
+      { name: 'Paneer Pyaz Paratha (1)', action: 'eat', note: 'Paneer = protein' },
+      { name: 'Sprouts + Milk', action: 'eat', note: 'Always' },
+    ],
+    lunch: [
+      { name: '⭐ Veg Dum Biryani', action: 'eat', note: 'Carb load fine, get extra dal on side' },
+      { name: 'Palak Dal — DOUBLE', action: 'eat', note: 'Request extra serving' },
+      { name: 'Lassi (1 glass)', action: 'eat', note: 'Good protein' },
+    ],
+    dinner: [
+      { name: 'Bharwa Bhindi', action: 'eat', note: 'Good' },
+      { name: 'Dal Makhni — DOUBLE', action: 'eat', note: 'Dal Makhni is rich but good protein' },
+      { name: 'Rice + Roti', action: 'eat', note: 'Rest day — slightly less carbs' },
+      { name: 'Ice Cream (dessert)', action: 'skip', note: 'Skip' },
+    ],
+    outside: ['3 boiled eggs before breakfast (+18g)', '1 scoop whey mid-morning (+24g)', '2 boiled eggs evening (+12g)', '100g paneer before bed (+18g)'],
+    proteinTarget: '~150g'
+  },
+  'Fri': {
+    type: 'Push B',
+    breakfast: [
+      { name: 'Poha (1.5 cups)', action: 'eat', note: 'Good light carbs' },
+      { name: 'Jalebi', action: 'skip', note: 'Pure sugar, skip' },
+      { name: 'Sprouts + Milk', action: 'eat', note: 'Always' },
+    ],
+    lunch: [
+      { name: 'Aloo Beans', action: 'eat', note: 'Fine as side' },
+      { name: 'Palak Dal Full Tadka — DOUBLE', action: 'eat', note: 'Max out on dal' },
+      { name: 'Rice + Roti', action: 'eat', note: 'Training day carbs' },
+      { name: 'Chaach (1 glass)', action: 'eat', note: 'Protein + probiotics' },
+    ],
+    dinner: [
+      { name: 'Lobhiya (black-eyed peas)', action: 'eat', note: 'Good protein — take double' },
+      { name: 'Mix Dal — DOUBLE', action: 'eat', note: 'Always double dal' },
+      { name: 'Rice + Roti', action: 'eat', note: '' },
+      { name: 'Buniya (dessert)', action: 'skip', note: 'Skip' },
+    ],
+    outside: ['3 boiled eggs before breakfast (+18g)', '1 scoop whey mid-morning (+24g)', 'Banana + PB pre-workout (+8g)', '1 scoop whey post-workout (+24g)', '100g paneer before bed (+18g)'],
+    proteinTarget: '~150g'
+  },
+  'Sat': {
+    type: 'Pull B',
+    breakfast: [
+      { name: 'Masala Dosa (1)', action: 'eat', note: 'Good carbs' },
+      { name: 'Sambhar (full bowl)', action: 'eat', note: 'Extra protein from lentils' },
+      { name: 'Sprouts + Milk', action: 'eat', note: 'Always' },
+    ],
+    lunch: [
+      { name: '⭐ Amritsari Pindi Chhole — DOUBLE', action: 'eat', note: '2ND BEST protein day! Max out' },
+      { name: 'Jeera Rice + Roti (2)', action: 'eat', note: 'Training day carbs' },
+      { name: 'Curd (full serving)', action: 'eat', note: '' },
+    ],
+    dinner: [
+      { name: '⭐ PANEER (Kadhai/Shahi/Punjabi) — DOUBLE', action: 'eat', note: 'Best dinner of week!' },
+      { name: 'Chana Dal — DOUBLE', action: 'eat', note: 'Paneer + Dal = protein jackpot' },
+      { name: 'Tehri + Roti', action: 'eat', note: '' },
+      { name: 'Moong Daal Halwa (dessert)', action: 'skip', note: 'High sugar, skip' },
+    ],
+    outside: ['2 boiled eggs before breakfast (+12g)', '1 scoop whey mid-morning (+24g)', '2 eggs evening snack (+12g)', '1 glass milk before bed (+7g)'],
+    proteinTarget: '~155g'
+  },
+  'Sun': {
+    type: 'REST',
+    breakfast: [
+      { name: 'Aloo Paratha (1 max)', action: 'limit', note: 'Limit to 1' },
+      { name: 'Sprouts + Milk', action: 'eat', note: 'Always' },
+      { name: 'Daliya', action: 'eat', note: 'Good if available' },
+    ],
+    lunch: [
+      { name: 'Masala Corn / Palak Corn', action: 'eat', note: '' },
+      { name: 'Lauki Arhar Dal — DOUBLE', action: 'eat', note: 'Double dal' },
+      { name: 'Rice + Roti', action: 'eat', note: '' },
+      { name: 'Chaach', action: 'eat', note: '' },
+    ],
+    dinner: [
+      { name: '⭐ Paneer (whatever type served) — DOUBLE', action: 'eat', note: 'Max out on paneer' },
+      { name: 'Kali Masoor Dal — DOUBLE', action: 'eat', note: 'Great protein' },
+      { name: 'Fried Rice + Roti', action: 'eat', note: 'Rest day — moderate' },
+      { name: 'Longlata/Gaja (dessert)', action: 'skip', note: 'Skip' },
+    ],
+    outside: ['2 boiled eggs before breakfast (+12g)', '1 scoop whey mid-morning (+24g)', '100g paneer afternoon (+18g)', '1 glass milk before bed (+7g)'],
+    proteinTarget: '~150g'
+  }
+};
+
+const OUTSIDE_FOODS = [
+  { name: 'Boiled Eggs (×5)', qty: '5 eggs', protein: 30, kcal: 390 },
+  { name: 'Whey Protein (1.5 scoops)', qty: '45g powder', protein: 36, kcal: 180 },
+  { name: 'Paneer', qty: '100g', protein: 18, kcal: 265 },
+  { name: 'Peanut Butter', qty: '2 tbsp', protein: 8, kcal: 188 },
+  { name: 'Banana', qty: '1 medium', protein: 1, kcal: 89 },
+  { name: 'Whole Milk', qty: '200ml', protein: 7, kcal: 130 },
+];
+
+const MESS_PROTEIN_FOODS = [
+  { name: 'Dal (1 cup)', qty: '1 cup', protein: 9, kcal: 150 },
+  { name: 'Rajma (1 cup)', qty: '1 cup', protein: 15, kcal: 210 },
+  { name: 'Chhole (1 cup)', qty: '1 cup', protein: 15, kcal: 210 },
+  { name: 'Paneer from mess', qty: '100g', protein: 18, kcal: 265 },
+  { name: 'Curd / Raita', qty: '1 serving', protein: 6, kcal: 60 },
+  { name: 'Sprouts', qty: '1 serving', protein: 6, kcal: 55 },
+  { name: 'Soyabean sabji', qty: '1 cup', protein: 17, kcal: 180 },
+];
+
+// ═══════════════ STATE ═══════════════
+let state = {
+  protein: 0, carbs: 0, fats: 0, calories: 0,
+  outsideFoods: {},
+  messFoods: {},
+  weights: [],
+  measurements: [],
+  workoutLogs: {},
+  selectedWorkoutDay: DAY_TYPES[0],
+  selectedMessDay: DAYS[0]
+};
+
+const TODAY_KEY = () => new Date().toISOString().split('T')[0];
+const todayDayIndex = () => (new Date().getDay() + 6) % 7; // 0=Mon
+
+// WebView Bridge logic
+window.storage = {
+  get: function(key) {
+    return new Promise((resolve) => {
+      const msgId = Date.now() + Math.random().toString();
+      const listener = function(event) {
+        try {
+          const res = JSON.parse(event.data);
+          if (res.type === 'storage_get_res' && res.msgId === msgId) {
+            document.removeEventListener('message', listener);
+            window.removeEventListener('message', listener);
+            resolve(res.data);
+          }
+        } catch(e) {}
+      };
+      document.addEventListener('message', listener);
+      window.addEventListener('message', listener);
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'storage_get', key: key, msgId: msgId }));
+    });
+  },
+  set: function(key, value) {
+    return new Promise((resolve) => {
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'storage_set', key: key, value: value }));
+      resolve();
+    });
+  }
+};
+
+// If not in React Native WebView, fallback to localStorage
+if (!window.ReactNativeWebView) {
+  window.storage = {
+    get: async (k) => ({ value: localStorage.getItem(k) }),
+    set: async (k, v) => localStorage.setItem(k, v)
+  };
+}
+
+async function loadState() {
+  try {
+    const r = await window.storage.get('recomp_state');
+    if (r && r.value) {
+      const saved = JSON.parse(r.value);
+      // reset daily nutrition if new day
+      if (saved.date !== TODAY_KEY()) {
+        saved.protein = 0; saved.carbs = 0; saved.fats = 0; saved.calories = 0;
+        saved.outsideFoods = {}; saved.messFoods = {};
+      }
+      state = { ...state, ...saved };
+    }
+  } catch(e) {}
+  renderAll();
+}
+
+async function saveState() {
+  const toSave = { ...state, date: TODAY_KEY() };
+  try { await window.storage.set('recomp_state', JSON.stringify(toSave)); } catch(e) {}
+}
+
+// ═══════════════ RENDER ═══════════════
+function renderAll() {
+  renderDashboard();
+  renderWorkout();
+  renderNutrition();
+  renderMess();
+  renderProgress();
+  renderPlan();
+}
+
+function renderDashboard() {
+  const now = new Date();
+  document.getElementById('navDate').textContent = now.toLocaleDateString('en-IN', { weekday:'short', day:'numeric', month:'short', year:'numeric' });
+  document.getElementById('dashDateLine').textContent = now.toLocaleDateString('en-IN', { weekday:'long', day:'numeric', month:'long', year:'numeric' }) + ' — ' + DAY_TYPES[todayDayIndex()];
+
+  // Stats
+  const pct = v => Math.min(100, Math.round(v));
+  const p = state.protein, c = state.calories;
+  document.getElementById('dash-protein').textContent = p;
+  document.getElementById('dash-protein-bar').style.width = pct((p/155)*100) + '%';
+  document.getElementById('dash-calories').textContent = c;
+  document.getElementById('dash-cal-bar').style.width = pct((c/2550)*100) + '%';
+
+  const lastW = state.weights[state.weights.length-1];
+  document.getElementById('dash-weight').textContent = lastW ? lastW.kg : '—';
+
+  const sess = DAY_TYPES[todayDayIndex()];
+  document.getElementById('dash-session').textContent = sess;
+  document.getElementById('dash-session-sub').textContent = sess === 'REST' ? 'Recovery day' : 'Go train 💪';
+
+  // Macro bars
+  document.getElementById('mp-protein').textContent = `${p} / 155g`;
+  document.getElementById('mf-protein').style.width = pct((p/155)*100) + '%';
+  document.getElementById('mp-carbs').textContent = `${state.carbs} / 260g`;
+  document.getElementById('mf-carbs').style.width = pct((state.carbs/260)*100) + '%';
+  document.getElementById('mp-fats').textContent = `${state.fats} / 78g`;
+  document.getElementById('mf-fats').style.width = pct((state.fats/78)*100) + '%';
+  document.getElementById('mp-calories').textContent = `${c} / 2550 kcal`;
+  document.getElementById('mf-calories').style.width = pct((c/2550)*100) + '%';
+  document.getElementById('quickProteinTotal').textContent = p + 'g';
+
+  // Week grid
+  const wg = document.getElementById('weekGrid');
+  const dayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const todayIdx = todayDayIndex();
+  wg.innerHTML = dayNames.map((d,i) => {
+    const isToday = i === todayIdx;
+    const date = new Date(); date.setDate(date.getDate() - todayIdx + i);
+    const dateKey = date.toISOString().split('T')[0];
+    const hasData = state.workoutLogs[dateKey];
+    return `<div class="week-day-cell ${isToday?'today':''} ${hasData&&!isToday?'has-data':''}" onclick="goWorkoutDay('${DAY_TYPES[i]}')">
+      <div class="week-day-name">${d}</div>
+      <div class="week-day-num">${date.getDate()}</div>
+      <div class="week-day-type" style="color:${isToday?'var(--accent)':'var(--muted)'}">${DAY_TYPES[i]}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderWorkout() {
+  const pills = document.getElementById('workoutDayPills');
+  pills.innerHTML = DAY_TYPES.map(d =>
+    `<button class="day-pill ${d==='REST'?'rest':''} ${d===state.selectedWorkoutDay?'active':''}" onclick="selectWorkoutDay('${d}')">${d}</button>`
+  ).join('');
+
+  const wc = document.getElementById('workoutContent');
+  const day = state.selectedWorkoutDay;
+  const data = WORKOUT_DATA[day];
+
+  if (day === 'REST') {
+    wc.innerHTML = `<div class="card" style="text-align:center;padding:40px">
+      <div style="font-size:48px;margin-bottom:12px">😴</div>
+      <div style="font-family:var(--font-head);font-size:32px;font-weight:900">REST DAY</div>
+      <div style="color:var(--muted);margin-top:8px">Recovery is where the gains are made.</div>
+      <div style="margin-top:20px">
+        <div class="rule-card" style="text-align:left;max-width:400px;margin:0 auto 8px">Eat at calorie target (2,350 kcal)</div>
+        <div class="rule-card" style="text-align:left;max-width:400px;margin:0 auto 8px">Hit protein goal (155g) — same as training day</div>
+        <div class="rule-card" style="text-align:left;max-width:400px;margin:0 auto">Aim for 8+ hours sleep tonight</div>
+      </div>
+    </div>`;
+    return;
+  }
+
+  const dateKey = TODAY_KEY();
+  const logKey = `${day}_${dateKey}`;
+  if (!state.workoutLogs[logKey]) state.workoutLogs[logKey] = {};
+
+  const totalVolume = Object.values(state.workoutLogs[logKey]).reduce((sum, sets) => {
+    return sum + sets.reduce((s2, set) => s2 + (set.weight||0)*(set.reps||0), 0);
+  }, 0);
+
+  wc.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+      <div>
+        <h3 style="color:${data.color}">${day}</h3>
+        <div class="text-muted text-sm">Session volume: <strong style="color:${data.color}">${totalVolume} kg</strong></div>
+      </div>
+      <div>
+        <span class="badge badge-orange">${data.exercises.filter(e=>e.type==='compound').length} compounds</span>
+        <span class="badge badge-blue" style="margin-left:4px">${data.exercises.filter(e=>e.type==='isolation').length} isolation</span>
+      </div>
+    </div>
+    ${data.exercises.map((ex, exIdx) => renderExercise(ex, exIdx, logKey, data.color)).join('')}
+    <div style="text-align:center;margin-top:16px">
+      <button class="btn btn-primary" onclick="finishWorkout('${logKey}')">✓ FINISH SESSION</button>
+    </div>`;
+}
+
+function renderExercise(ex, exIdx, logKey, color) {
+  if (!state.workoutLogs[logKey][exIdx]) {
+    state.workoutLogs[logKey][exIdx] = Array.from({length: ex.sets}, () => ({ weight: '', reps: '', done: false }));
+  }
+  const sets = state.workoutLogs[logKey][exIdx];
+  const allDone = sets.every(s => s.done);
+
+  return `<div class="ex-card ${allDone ? 'opacity-60' : ''}">
+    <div class="ex-header">
+      <div>
+        <div class="ex-name">${ex.name}</div>
+        <div class="ex-meta">
+          <span class="chip">${ex.sets} sets</span>
+          <span class="chip">${ex.repRange[0]}–${ex.repRange[1]} reps</span>
+          <span class="chip">RIR ${ex.rir}</span>
+          <span class="chip">Rest ${ex.rest}</span>
+          <span class="badge ${ex.type==='compound'?'badge-orange':'badge-blue'}">${ex.type}</span>
+        </div>
+      </div>
+      ${allDone ? '<span class="badge badge-green">✓ DONE</span>' : ''}
+    </div>
+    <table class="workout-table">
+      <thead><tr><th>Set</th><th>Weight (kg)</th><th>Reps</th><th>✓</th></tr></thead>
+      <tbody>
+        ${sets.map((set, si) => `
+          <tr class="${set.done?'completed':''}">
+            <td><span class="set-num">${si+1}</span></td>
+            <td><input class="set-input" type="number" step="0.5" placeholder="kg" value="${set.weight||''}" oninput="updateSet('${logKey}',${exIdx},${si},'weight',this.value)" style="width:80px"></td>
+            <td><input class="set-input" type="number" step="1" placeholder="reps" value="${set.reps||''}" oninput="updateSet('${logKey}',${exIdx},${si},'reps',this.value)" style="width:72px"></td>
+            <td><button class="check-btn ${set.done?'done':''}" onclick="toggleSet('${logKey}',${exIdx},${si})">${set.done?'✓':''}</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+  </div>`;
+}
+
+function renderNutrition() {
+  // Outside foods
+  const ofl = document.getElementById('outsideFoodList');
+  let outsideTotal = 0;
+  ofl.innerHTML = OUTSIDE_FOODS.map((f, i) => {
+    const isOn = state.outsideFoods[i];
+    if (isOn) outsideTotal += f.protein;
+    return `<div class="food-row">
+      <div class="food-name">${f.name}<div class="text-xs text-muted">${f.qty}</div></div>
+      <div class="food-protein">${f.protein}g</div>
+      <button class="food-eaten-toggle ${isOn?'on':'off'}" onclick="toggleOutsideFood(${i})"></button>
+    </div>`;
+  }).join('');
+  document.getElementById('outsideProteinTotal').textContent = outsideTotal + 'g';
+
+  // Mess foods
+  const mfl = document.getElementById('messFoodList');
+  let messTotal = 0;
+  mfl.innerHTML = MESS_PROTEIN_FOODS.map((f, i) => {
+    const isOn = state.messFoods[i];
+    if (isOn) messTotal += f.protein;
+    return `<div class="food-row">
+      <div class="food-name">${f.name}<div class="text-xs text-muted">${f.qty}</div></div>
+      <div class="food-protein" style="color:var(--green)">${f.protein}g</div>
+      <button class="food-eaten-toggle ${isOn?'on':'off'}" onclick="toggleMessFood(${i})"></button>
+    </div>`;
+  }).join('');
+  document.getElementById('messProteinTotal').textContent = messTotal + 'g';
+
+  const total = outsideTotal + messTotal;
+  document.getElementById('totalProteinBig').textContent = total;
+  document.getElementById('totalProteinBar').style.width = Math.min(100, (total/155)*100) + '%';
+
+  const rem = 155 - total;
+  const statusEl = document.getElementById('proteinStatus');
+  if (rem <= 0) {
+    statusEl.innerHTML = '<span class="badge badge-green">✓ TARGET HIT! Great job.</span>';
+  } else {
+    statusEl.innerHTML = `<span class="badge badge-orange">Need ${rem}g more</span>`;
+  }
+
+  // Meal timing
+  const mt = document.getElementById('mealTimeline');
+  const meals = [
+    { time: '7:00 AM', label: 'Before mess — 3 boiled eggs', protein: '18g', color: 'var(--accent)' },
+    { time: '8:00 AM', label: 'Breakfast — mess food + sprouts + milk', protein: '15g', color: 'var(--green)' },
+    { time: '11:00 AM', label: 'Mid-morning — 1 scoop whey', protein: '24g', color: 'var(--accent2)' },
+    { time: '1:00 PM', label: 'Lunch — dal + curd + rice + roti', protein: '30g', color: 'var(--green)' },
+    { time: '5:00 PM', label: 'Pre-workout — banana + PB (60 min before)', protein: '8g', color: 'var(--yellow)' },
+    { time: '7:30 PM', label: 'Post-workout — 1 scoop whey + banana', protein: '24g', color: 'var(--accent2)' },
+    { time: '8:30 PM', label: 'Dinner — sabzi + dal + rice + roti', protein: '30g', color: 'var(--green)' },
+    { time: '10:30 PM', label: 'Before bed — 100g paneer or 1 glass milk', protein: '18g', color: 'var(--muted)' },
+  ];
+  mt.innerHTML = meals.map(m => `
+    <div style="display:flex;gap:16px;margin-bottom:16px;align-items:flex-start">
+      <div style="width:60px;font-size:11px;font-weight:700;color:${m.color};flex-shrink:0;padding-top:2px">${m.time}</div>
+      <div style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0;margin-top:4px"></div>
+      <div style="flex:1">
+        <div style="font-size:14px;font-weight:500">${m.label}</div>
+        <div style="font-size:12px;color:var(--muted)">~${m.protein} protein</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderMess() {
+  const pills = document.getElementById('messDayPills');
+  pills.innerHTML = DAYS.map(d =>
+    `<button class="day-pill ${d===state.selectedMessDay?'active':''}" onclick="selectMessDay('${d}')">${d} — ${MESS_DATA[d].type}</button>`
+  ).join('');
+
+  const mc = document.getElementById('messContent');
+  const day = MESS_DATA[state.selectedMessDay];
+
+  const renderMeal = (title, items) => `
+    <div class="mb-3">
+      <div class="section-label">${title}</div>
+      ${items.map(item => `
+        <div class="mess-item ${item.action}">
+          <span class="mess-icon">${item.action==='eat'?'✅':item.action==='skip'?'❌':'⚠️'}</span>
+          <div style="flex:1">
+            <div class="mess-name">${item.name}</div>
+            ${item.note ? `<div class="mess-note">${item.note}</div>` : ''}
+          </div>
+          <span class="badge ${item.action==='eat'?'badge-green':item.action==='skip'?'badge-red':'badge-yellow'}">${item.action.toUpperCase()}</span>
+        </div>
+      `).join('')}
+    </div>`;
+
+  mc.innerHTML = `
+    <div class="grid-2">
+      <div>
+        <div class="card mb-3" style="border-top:2px solid ${day.type==='REST'?'var(--muted)':'var(--accent)'}">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+            <h3>${state.selectedMessDay} — ${day.type}</h3>
+            <span class="badge ${day.type==='REST'?'badge-yellow':'badge-orange'}">${day.proteinTarget} protein</span>
+          </div>
+          ${renderMeal('🌅 Breakfast', day.breakfast)}
+          <div class="divider"></div>
+          ${renderMeal('☀️ Lunch', day.lunch)}
+          <div class="divider"></div>
+          ${renderMeal('🌙 Dinner', day.dinner)}
+        </div>
+      </div>
+      <div>
+        <div class="card card-blue">
+          <div class="section-label">🛒 Outside Food — Buy/Prepare</div>
+          ${day.outside.map(item => `
+            <div class="mess-item eat" style="margin-bottom:6px">
+              <span class="mess-icon">🛒</span>
+              <div class="mess-name">${item}</div>
+            </div>
+          `).join('')}
+          <div class="divider"></div>
+          <div class="rule-card">These outside items + mess food = ~${day.proteinTarget} protein today.</div>
+        </div>
+        <div class="card mt-3">
+          <div class="section-label">⚠️ Always Skip — Any Day</div>
+          <div class="mess-item skip"><span>❌</span><div><div class="mess-name">All desserts (gulab jamun, ice cream, jalebi, kheer)</div></div></div>
+          <div class="mess-item skip"><span>❌</span><div><div class="mess-name">Bread Jam Butter (low protein, high sugar)</div></div></div>
+          <div class="mess-item limit"><span>⚠️</span><div><div class="mess-name">Fried items (puri, bhatura) — max 1–2 pieces</div></div></div>
+          <div class="mess-item limit"><span>⚠️</span><div><div class="mess-name">Papad (fried) — occasional only</div></div></div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderProgress() {
+  const wh = document.getElementById('weightHistory');
+  if (state.weights.length === 0) {
+    wh.innerHTML = '<div class="text-muted text-sm" style="padding:20px;text-align:center">No weights logged yet. Start logging!</div>';
+  } else {
+    wh.innerHTML = [...state.weights].reverse().map((w, i, arr) => {
+      const prev = arr[i+1];
+      const diff = prev ? (w.kg - prev.kg).toFixed(1) : null;
+      const diffColor = diff ? (diff > 0 ? 'var(--accent)' : 'var(--green)') : '';
+      return `<div class="weight-entry">
+        <div class="weight-date">${w.date}</div>
+        <div class="weight-val">${w.kg}<span style="font-size:14px;color:var(--muted)"> kg</span></div>
+        ${diff !== null ? `<div class="weight-change" style="color:${diffColor}">${diff > 0 ? '+' : ''}${diff} kg</div>` : ''}
+        <button class="btn btn-ghost btn-sm btn-icon" onclick="deleteWeight(${state.weights.length - 1 - i})">×</button>
+      </div>`;
+    }).join('');
+  }
+  drawWeightChart();
+}
+
+function drawWeightChart() {
+  const canvas = document.getElementById('weightChart');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.parentElement.offsetWidth, H = 200;
+  canvas.width = W; canvas.height = H;
+  ctx.clearRect(0, 0, W, H);
+
+  if (state.weights.length < 2) {
+    ctx.fillStyle = '#6b6b80';
+    ctx.font = '14px Barlow, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Log at least 2 weight entries to see trend', W/2, H/2);
+    return;
+  }
+
+  const weights = state.weights.map(w => w.kg);
+  const min = Math.min(...weights) - 0.5, max = Math.max(...weights) + 0.5;
+  const pad = { t: 20, r: 20, b: 30, l: 40 };
+  const cw = W - pad.l - pad.r, ch = H - pad.t - pad.b;
+  const xScale = i => pad.l + (i / (weights.length - 1)) * cw;
+  const yScale = v => pad.t + ch - ((v - min) / (max - min)) * ch;
+
+  // Grid
+  ctx.strokeStyle = '#2a2a33'; ctx.lineWidth = 1;
+  [0, 0.25, 0.5, 0.75, 1].forEach(t => {
+    const y = pad.t + t * ch;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+    const val = (max - t*(max-min)).toFixed(1);
+    ctx.fillStyle = '#6b6b80'; ctx.font = '10px Barlow'; ctx.textAlign = 'right';
+    ctx.fillText(val, pad.l - 5, y + 4);
+  });
+
+  // Line
+  const grad = ctx.createLinearGradient(0, pad.t, 0, H - pad.b);
+  grad.addColorStop(0, 'rgba(34,211,238,0.4)'); grad.addColorStop(1, 'rgba(34,211,238,0)');
+
+  ctx.beginPath();
+  weights.forEach((w, i) => {
+    i === 0 ? ctx.moveTo(xScale(i), yScale(w)) : ctx.lineTo(xScale(i), yScale(w));
+  });
+  const lineClone = new Path2D(ctx.currentPath);
+  ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.5; ctx.stroke();
+
+  // Fill under
+  ctx.lineTo(xScale(weights.length-1), H-pad.b); ctx.lineTo(xScale(0), H-pad.b); ctx.closePath();
+  ctx.fillStyle = grad; ctx.fill();
+
+  // Dots
+  weights.forEach((w, i) => {
+    ctx.beginPath(); ctx.arc(xScale(i), yScale(w), 4, 0, Math.PI*2);
+    ctx.fillStyle = '#22d3ee'; ctx.fill();
+  });
+
+  // Start line
+  const startY = yScale(77.8);
+  ctx.setLineDash([4, 4]); ctx.strokeStyle = '#f97316'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(pad.l, startY); ctx.lineTo(W-pad.r, startY); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#f97316'; ctx.font = '10px Barlow'; ctx.textAlign = 'left';
+  ctx.fillText('Start 77.8', pad.l + 4, startY - 4);
+}
+
+function renderPlan() {
+  const roadmap = document.getElementById('roadmapTimeline');
+  const phases = [
+    { weeks: '1–2', title: 'Form Foundation', color: 'var(--muted)', items: ['Learn movement patterns on all compounds', 'Form over weight — no ego lifting', 'Establish nutrition habits + start tracking protein'] },
+    { weeks: '3–5', title: 'First Progress Block', color: 'var(--accent)', items: ['Apply double progression aggressively', 'Log every set, every workout', 'Expect rapid strength gains (neurological)'] },
+    { weeks: '6', title: 'Deload Week', color: 'var(--yellow)', items: ['Reduce weights by 40%', 'Same sets & reps, focus on form', 'Eat at maintenance (2,850 kcal)'] },
+    { weeks: '7–10', title: 'Second Training Block', color: 'var(--accent2)', items: ['Expect bigger strength jumps', 'First signs of visible body composition change', 'Continue double progression'] },
+    { weeks: '11', title: 'Deload Week 2', color: 'var(--yellow)', items: ['Same protocol as Week 6', 'Take progress photos', 'Assess weight trend'] },
+    { weeks: '12', title: 'Reassess & Recalibrate', color: 'var(--green)', items: ['Compare photos (same lighting, time, angles)', 'Check measurements vs baseline', 'Adjust calories based on 12-week trend'] },
+  ];
+  roadmap.innerHTML = `<div style="position:relative;padding-left:28px">
+    <div style="position:absolute;left:8px;top:10px;bottom:10px;width:2px;background:var(--border);border-radius:1px"></div>
+    ${phases.map(p => `
+      <div style="position:relative;margin-bottom:20px">
+        <div style="position:absolute;left:-20px;top:4px;width:12px;height:12px;border-radius:50%;background:${p.color};border:2px solid var(--bg)"></div>
+        <div style="font-family:var(--font-head);font-weight:700;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:${p.color};margin-bottom:4px">WEEK ${p.weeks}</div>
+        <div style="font-family:var(--font-head);font-weight:800;font-size:18px;margin-bottom:6px">${p.title}</div>
+        ${p.items.map(item => `<div class="text-sm" style="color:var(--muted);margin-bottom:2px">• ${item}</div>`).join('')}
+      </div>
+    `).join('')}
+  </div>`;
+}
+
+// ═══════════════ ACTIONS ═══════════════
+
+function showPage(name) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  event.target.classList.add('active');
+  if (name === 'progress') setTimeout(drawWeightChart, 50);
+}
+
+function showInnerTab(group, name) {
+  document.querySelectorAll(`[id^="${group}-"]`).forEach(el => {
+    el.classList.remove('active');
+  });
+  document.querySelectorAll('.inner-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(`${group}-${name}`).classList.add('active');
+  event.target.classList.add('active');
+}
+
+function selectWorkoutDay(day) {
+  state.selectedWorkoutDay = day;
+  renderWorkout();
+}
+
+function selectMessDay(day) {
+  state.selectedMessDay = day;
+  renderMess();
+}
+
+function goWorkoutDay(day) {
+  state.selectedWorkoutDay = day;
+  showPage('workout');
+  document.querySelectorAll('.nav-tab').forEach((t,i) => { if(i===1) t.classList.add('active'); });
+  renderWorkout();
+}
+
+function updateSet(logKey, exIdx, si, field, val) {
+  state.workoutLogs[logKey][exIdx][si][field] = parseFloat(val) || val;
+  saveState();
+}
+
+function toggleSet(logKey, exIdx, si) {
+  const set = state.workoutLogs[logKey][exIdx][si];
+  set.done = !set.done;
+  saveState();
+  renderWorkout();
+  renderDashboard();
+}
+
+function finishWorkout(logKey) {
+  const dateKey = TODAY_KEY();
+  state.workoutLogs[dateKey] = true;
+  showToast('Session logged! 💪 Great work.');
+  saveState();
+  renderDashboard();
+}
+
+function logWeight() {
+  const val = parseFloat(document.getElementById('quickWeight').value);
+  if (!val) return;
+  const date = new Date().toLocaleDateString('en-IN', {day:'numeric',month:'short'});
+  state.weights.push({ kg: val, date });
+  document.getElementById('quickWeight').value = '';
+  saveState();
+  renderDashboard();
+  renderProgress();
+  showToast('Weight logged: ' + val + ' kg');
+}
+
+function saveWeight() {
+  const val = parseFloat(document.getElementById('weightInput').value);
+  const dateInput = document.getElementById('weightDate').value;
+  if (!val) return;
+  const date = dateInput ? new Date(dateInput).toLocaleDateString('en-IN', {day:'numeric',month:'short'}) : new Date().toLocaleDateString('en-IN', {day:'numeric',month:'short'});
+  state.weights.push({ kg: val, date });
+  document.getElementById('weightInput').value = '';
+  saveState();
+  renderProgress();
+  showToast('Weight saved!');
+}
+
+function saveMeasurements() {
+  const w = document.getElementById('mWaist').value;
+  const c = document.getElementById('mChest').value;
+  const a = document.getElementById('mArm').value;
+  if (!w && !c && !a) return;
+  const date = new Date().toLocaleDateString('en-IN', {day:'numeric',month:'short'});
+  state.measurements.push({ date, waist: w, chest: c, arm: a });
+  saveState();
+  showToast('Measurements saved!');
+}
+
+function deleteWeight(idx) {
+  state.weights.splice(idx, 1);
+  saveState();
+  renderProgress();
+}
+
+function addProtein() {
+  const v = parseFloat(document.getElementById('quickProtein').value);
+  if (!v) return;
+  state.protein = (state.protein||0) + v;
+  state.calories = (state.calories||0) + v * 4;
+  document.getElementById('quickProtein').value = '';
+  saveState(); renderDashboard();
+  showToast('+' + v + 'g protein logged');
+}
+
+function resetProtein() {
+  state.protein = 0;
+  saveState(); renderDashboard();
+}
+
+function addMacros() {
+  const c = parseFloat(document.getElementById('addCarbs').value)||0;
+  const f = parseFloat(document.getElementById('addFats').value)||0;
+  state.carbs = (state.carbs||0) + c;
+  state.fats = (state.fats||0) + f;
+  state.calories = (state.calories||0) + c*4 + f*9;
+  document.getElementById('addCarbs').value = '';
+  document.getElementById('addFats').value = '';
+  saveState(); renderDashboard();
+  showToast('Macros updated!');
+}
+
+function resetMacros() {
+  state.carbs = 0; state.fats = 0; state.calories = 0; state.protein = 0;
+  state.outsideFoods = {}; state.messFoods = {};
+  saveState(); renderAll();
+}
+
+function toggleOutsideFood(i) {
+  const f = OUTSIDE_FOODS[i];
+  if (state.outsideFoods[i]) {
+    state.protein = Math.max(0, (state.protein||0) - f.protein);
+    state.calories = Math.max(0, (state.calories||0) - f.kcal);
+    state.outsideFoods[i] = false;
+  } else {
+    state.protein = (state.protein||0) + f.protein;
+    state.calories = (state.calories||0) + f.kcal;
+    state.outsideFoods[i] = true;
+  }
+  saveState(); renderNutrition(); renderDashboard();
+}
+
+function toggleMessFood(i) {
+  const f = MESS_PROTEIN_FOODS[i];
+  if (state.messFoods[i]) {
+    state.protein = Math.max(0, (state.protein||0) - f.protein);
+    state.calories = Math.max(0, (state.calories||0) - f.kcal);
+    state.messFoods[i] = false;
+  } else {
+    state.protein = (state.protein||0) + f.protein;
+    state.calories = (state.calories||0) + f.kcal;
+    state.messFoods[i] = true;
+  }
+  saveState(); renderNutrition(); renderDashboard();
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// Init today's date on weight input
+document.getElementById('weightDate').value = new Date().toISOString().split('T')[0];
+
+// Auto-select today's mess day
+const todayMessDay = DAYS[todayDayIndex()];
+state.selectedMessDay = todayMessDay;
+state.selectedWorkoutDay = DAY_TYPES[todayDayIndex()];
+
+// ═══════════════ NATIVE APP INTEGRATION ═══════════════
+// Bidirectional bridge: RECOMP ↔ Execution main app.
+// Nutrition + Weight are shared. Workout log + Mess guide are RECOMP-only.
+
+const IS_NATIVE = !!window.ReactNativeWebView;
+
+// Called by native (via injectJavaScript) when the tab opens
+// Seeds this screen with today's nutrition + full weight history from main app
+window.initFromApp = function(data) {
+  if (data.nutrition) {
+    state.protein = data.nutrition.protein || 0;
+    state.calories = data.nutrition.calories || 0;
+    state.carbs = data.nutrition.carbs || 0;
+    state.fats = data.nutrition.fats || 0;
+  }
+  if (data.weights && Array.isArray(data.weights)) {
+    state.weights = data.weights; // [{ kg, date: isoDate, displayDate }]
+  }
+  renderAll();
+};
+
+// Patch saveState: also syncs nutrition totals to native after every save
+const _origSaveState = saveState;
+window.saveState = async function() {
+  await _origSaveState();
+  if (IS_NATIVE) {
+    window.ReactNativeWebView.postMessage(JSON.stringify({
+      type: 'sync_nutrition',
+      data: { protein: state.protein, calories: state.calories, carbs: state.carbs, fats: state.fats }
+    }));
+  }
+};
+
+// Internal helper: push a weight entry using ISO date and sync to native
+function _pushWeight(kg, isoDate) {
+  const displayDate = new Date(isoDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  state.weights.push({ kg, date: isoDate, displayDate });
+  if (IS_NATIVE) {
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'sync_weights', weights: state.weights }));
+  }
+  _origSaveState(); renderDashboard(); renderProgress();
+}
+
+// Override weight functions to use ISO dates + sync to native
+window.logWeight = function() {
+  const val = parseFloat(document.getElementById('quickWeight').value);
+  if (!val) return;
+  document.getElementById('quickWeight').value = '';
+  _pushWeight(val, TODAY_KEY());
+  showToast('Weight logged: ' + val + ' kg');
+};
+
+window.saveWeight = function() {
+  const val = parseFloat(document.getElementById('weightInput').value);
+  const dateInput = document.getElementById('weightDate').value;
+  if (!val) return;
+  document.getElementById('weightInput').value = '';
+  _pushWeight(val, dateInput || TODAY_KEY());
+  showToast('Weight saved!');
+};
+
+window.deleteWeight = function(idx) {
+  state.weights.splice(idx, 1);
+  if (IS_NATIVE) {
+    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'sync_weights', weights: state.weights }));
+  }
+  _origSaveState(); renderProgress();
+};
+
+// ═══════════════════════════════════════════════════════
+loadState();
+</script>
+</body>
+</html>
