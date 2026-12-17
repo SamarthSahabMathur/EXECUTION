@@ -2003,6 +2003,7 @@ function ExecutionApp() {
 
   const renderSettings = () => (
      <ScrollView style={{ flex: 1, backgroundColor: Colors.background }} contentContainerStyle={{ padding: 20, paddingBottom: 100 }}>
+        <View style={{ width: '100%', maxWidth: 640, alignSelf: 'center' }}>
         <TouchableOpacity 
           onPress={(e) => { e.stopPropagation(); goBack(); }} 
           style={{ width: 44, height: 44, marginLeft: -12, justifyContent: 'center', alignItems: 'center' }}
@@ -2033,9 +2034,9 @@ function ExecutionApp() {
 
             <View>
                 <AppleText variant="caption" style={{ marginBottom: 8, fontWeight: '700' }}>GENDER</AppleText>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {['male', 'female'].map((g: any) => (
-                        <TouchableOpacity key={g} onPress={() => setEditGender(g)} style={[styles.pill, editGender === g && styles.pillActive]}>
+                        <TouchableOpacity key={g} onPress={() => setEditGender(g)} style={[styles.pill, { flex: 1, minWidth: 110, alignItems: 'center' }, editGender === g && styles.pillActive]}>
                             <AppleText style={[styles.pillText, editGender === g && styles.pillTextActive]}>{g.toUpperCase()}</AppleText>
                         </TouchableOpacity>
                     ))}
@@ -2044,18 +2045,16 @@ function ExecutionApp() {
 
             <View>
                 <AppleText variant="caption" style={{ marginBottom: 8, fontWeight: '700' }}>DAILY ACTIVITY (INCLUDES NON-GYM MOVEMENT)</AppleText>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20, paddingHorizontal: 20 }}>
-                    <View style={{ flexDirection: 'row', gap: 8, paddingRight: 40 }}>
-                        {(['sedentary', 'light', 'moderate', 'active', 'extra_active'] as ActivityLevel[]).map((a) => (
-                            <TouchableOpacity key={a} onPress={() => setEditActivity(a)} style={[styles.pill, editActivity === a && styles.pillActive]}>
-                                <AppleText style={[styles.pillText, editActivity === a && styles.pillTextActive]}>
-                                  {a === 'extra_active' ? 'EXTREME (1.9)' : a.toUpperCase()}
-                                </AppleText>
-                            </TouchableOpacity>
-                        ))}
-                    </View>
-                </ScrollView>
-                <AppleText variant="caption" style={{ marginTop: 6, opacity: 0.75 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {(['sedentary', 'light', 'moderate', 'active', 'extra_active'] as ActivityLevel[]).map((a) => (
+                        <TouchableOpacity key={a} onPress={() => setEditActivity(a)} style={[styles.pill, { flexGrow: 1, minWidth: 96, alignItems: 'center' }, editActivity === a && styles.pillActive]}>
+                            <AppleText style={[styles.pillText, editActivity === a && styles.pillTextActive]}>
+                              {a === 'extra_active' ? 'EXTREME (1.9)' : a.toUpperCase()}
+                            </AppleText>
+                        </TouchableOpacity>
+                    ))}
+                </View>
+                <AppleText variant="caption" style={{ marginTop: 8, opacity: 0.75, lineHeight: 18 }}>
                   {ACTIVITY_DESCRIPTIONS[editActivity].label}: {ACTIVITY_DESCRIPTIONS[editActivity].detail}
                 </AppleText>
             </View>
@@ -2065,9 +2064,9 @@ function ExecutionApp() {
                   GOALS & PROGRESSION
                 </AppleText>
                 <AppleText variant="caption" style={{ marginBottom: 8, fontWeight: '700' }}>MODE</AppleText>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {['cut', 'bulk', 'recomp', 'maintain'].map((m: any) => (
-                        <TouchableOpacity key={m} onPress={() => setEditGoalMode(m as any)} style={[styles.pill, editGoalMode === m && styles.pillActive]}>
+                        <TouchableOpacity key={m} onPress={() => setEditGoalMode(m as any)} style={[styles.pill, { flexGrow: 1, minWidth: 74, alignItems: 'center' }, editGoalMode === m && styles.pillActive]}>
                             <AppleText style={[styles.pillText, editGoalMode === m && styles.pillTextActive]}>{m.toUpperCase()}</AppleText>
                         </TouchableOpacity>
                     ))}
@@ -2076,9 +2075,9 @@ function ExecutionApp() {
 
             <View>
                 <AppleText variant="caption" style={{ marginBottom: 8, fontWeight: '700' }}>PROGRESSION ENGINE</AppleText>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {(['beginner', 'hypertrophy', 'advanced'] as const).map((pm) => (
-                        <TouchableOpacity key={pm} onPress={() => setEditProgressionMode(pm)} style={[styles.pill, { flex: 1, alignItems: 'center' }, editProgressionMode === pm && styles.pillActive]}>
+                        <TouchableOpacity key={pm} onPress={() => setEditProgressionMode(pm)} style={[styles.pill, { flexGrow: 1, minWidth: 96, alignItems: 'center' }, editProgressionMode === pm && styles.pillActive]}>
                             <AppleText style={[styles.pillText, editProgressionMode === pm && styles.pillTextActive]}>{pm.toUpperCase()}</AppleText>
                         </TouchableOpacity>
                     ))}
@@ -2229,6 +2228,7 @@ function ExecutionApp() {
         </View>
 
         <AppleButton title={signedInEmail ? "LOG OUT" : "RESET TO ONBOARDING"} variant="secondary" onPress={() => { supabase.auth.signOut(); invalidateUserCache(); setSignedInEmail(null); setState(INITIAL_STATE); replace('ONBOARDING'); }} style={{ marginTop: 32 }} />
+        </View>
      </ScrollView>
   );
 
@@ -2344,15 +2344,15 @@ function ExecutionApp() {
           </View>
         ) : null}
 
-        <View style={{ width: '100%', gap: 16 }}>
+        <View style={{ width: '100%', maxWidth: 520, alignSelf: 'center', gap: 16 }}>
           <View>
             <AppleText variant="caption" style={{ marginBottom: 8, fontWeight: '700' }}>TRAINING EXPERIENCE</AppleText>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {(['beginner', 'hypertrophy', 'advanced'] as const).map((m) => (
                 <TouchableOpacity
                   key={m}
                   onPress={() => setObExperience(m)}
-                  style={[styles.pill, { flex: 1, alignItems: 'center' }, obExperience === m && styles.pillActive]}
+                  style={[styles.pill, { flexGrow: 1, minWidth: 96, alignItems: 'center' }, obExperience === m && styles.pillActive]}
                 >
                   <AppleText style={[styles.pillText, obExperience === m && styles.pillTextActive]}>{m.toUpperCase()}</AppleText>
                 </TouchableOpacity>
@@ -2362,12 +2362,12 @@ function ExecutionApp() {
 
           <View>
             <AppleText variant="caption" style={{ marginBottom: 8, fontWeight: '700' }}>FITNESS GOAL</AppleText>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {(['cut', 'bulk', 'recomp', 'maintain'] as const).map((g) => (
                 <TouchableOpacity
                   key={g}
                   onPress={() => setObGoal(g)}
-                  style={[styles.pill, { flex: 1, alignItems: 'center' }, obGoal === g && styles.pillActive]}
+                  style={[styles.pill, { flexGrow: 1, minWidth: 74, alignItems: 'center' }, obGoal === g && styles.pillActive]}
                 >
                   <AppleText style={[styles.pillText, obGoal === g && styles.pillTextActive]}>{g.toUpperCase()}</AppleText>
                 </TouchableOpacity>
@@ -2455,15 +2455,15 @@ function ExecutionApp() {
               {ACTIVITY_DESCRIPTIONS[obActivity].detail}
             </AppleText>
           </View>
-        </View>
 
-        <AppleButton title="START" onPress={completeOnboarding} style={{ width: '100%', marginTop: 28 }} />
-        <AppleButton
-          title="SIGN IN WITH EXISTING ACCOUNT"
-          variant="secondary"
-          onPress={() => setAuthModalVisible(true)}
-          style={{ width: '100%', marginTop: 12 }}
-        />
+          <AppleButton title="START" onPress={completeOnboarding} style={{ width: '100%', marginTop: 12 }} />
+          <AppleButton
+            title="SIGN IN WITH EXISTING ACCOUNT"
+            variant="secondary"
+            onPress={() => setAuthModalVisible(true)}
+            style={{ width: '100%' }}
+          />
+        </View>
       </ScrollView>
     );
   };
@@ -3046,7 +3046,7 @@ const styles = createAppStyles({
   sectionTitle: { marginBottom: 16 },
   centerView: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 },
   textInputBox: { width: '100%', height: 48, backgroundColor: '#FFF', borderRadius: 12, paddingHorizontal: 16, marginTop: 12, borderWidth: 1, borderColor: '#E5E5EA' },
-  pill: { backgroundColor: '#E5E5EA', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 10 },
+  pill: { backgroundColor: '#E5E5EA', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   pillActive: { backgroundColor: Colors.primary },
   pillText: { fontWeight: '700', fontSize: 12, color: Colors.textSecondary },
   pillTextActive: { color: '#fff' },
