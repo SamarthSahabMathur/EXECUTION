@@ -2338,7 +2338,7 @@ function ExecutionApp() {
                 <GoalControl label="CUSTOM PROTEIN" value={editCustomProtein ? `${editCustomProtein}g` : 'Auto'} onPress={() => { setGoalsModalConfig({ title: 'CUSTOM PROTEIN (0 = AUTO)', key: 'custom_prot', suffix: 'g', initial: parseInt(editCustomProtein, 10) || 0 }); setGoalsModalVisible(true); }} style={{ flex: 1 }} />
             </View>
 
-            <AppleCard style={{ marginTop: 12, backgroundColor: 'rgba(0,122,255,0.05)', borderColor: Colors.primary, borderWidth: 1 }}>
+            <AppleCard style={{ marginTop: 12, backgroundColor: '#EFF6FF', borderColor: '#BFDBFE', borderWidth: 1, elevation: 0, shadowOpacity: 0 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                     <View>
                         <AppleText variant="caption" color={Colors.primary}>EST. DAILY TARGET</AppleText>
@@ -3648,7 +3648,7 @@ function ExecutionApp() {
       {syncToast && (
         <View style={{ 
           position: 'absolute', top: 52, alignSelf: 'center', 
-          backgroundColor: 'rgba(255,255,255,0.97)',
+          backgroundColor: '#FFFFFF',
           borderWidth: 1,
           borderColor:
             syncToast.type === 'ok'

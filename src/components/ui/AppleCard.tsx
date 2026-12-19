@@ -17,9 +17,17 @@ const AppleCard: React.FC<Props> = ({
   renderToHardwareTextureAndroid, 
   shouldRasterizeIOS 
 }) => {
+  const flattened = StyleSheet.flatten(style);
+  const bg = typeof flattened?.backgroundColor === "string" ? flattened.backgroundColor : "";
+  const isTranslucentBg = bg.includes("rgba(") || bg === "transparent";
+
   return (
     <View 
-      style={[styles.card, style]} 
+      style={[
+        styles.card,
+        style,
+        isTranslucentBg ? { elevation: 0, shadowOpacity: 0 } : null,
+      ]} 
       onLayout={onLayout}
       renderToHardwareTextureAndroid={renderToHardwareTextureAndroid}
       shouldRasterizeIOS={shouldRasterizeIOS}
