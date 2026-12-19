@@ -165,6 +165,7 @@ import {
   TrendingUp,
   Award,
   LayoutGrid,
+  Mic,
 } from 'lucide-react-native';
 import WeightSparkline from './src/components/ui/WeightSparkline';
 import { useNavigationStack, ViewMode } from './src/hooks/useNavigationStack';
@@ -1972,6 +1973,15 @@ function ExecutionApp() {
         </View>
 
         <TouchableOpacity
+          style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,122,255,0.10)', justifyContent: 'center', alignItems: 'center', marginRight: 8 }}
+          onPress={() => setVoiceVisible(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Open voice coach"
+        >
+          <Mic size={18} color={Colors.primary} />
+        </TouchableOpacity>
+
+        <TouchableOpacity
           style={styles.saveBtn}
           onPress={() => {
             if (state.currentDay.exercises.length === 0) return;
@@ -3360,62 +3370,6 @@ function ExecutionApp() {
                 }}
              />
           )}
-          <FatigueInputModal
-             visible={showFatigueModal}
-             onClose={() => setShowFatigueModal(false)}
-             onSubmit={(fatigue, sleep, symptomAlert) => {
-                if (!pendingStart) return;
-                const { name, routine } = pendingStart;
-                if (routine) {
-                   const cloned = routine.plannedExercises.map((exName, idx) => {
-                      const exInfo = EXERCISES.find(e => e.name === exName || e.id === exName);
-                      return {
-                         id: exInfo?.id || resolveId(exName),
-                         name: exInfo?.name || exName,
-                         sets: [{ id: generateUUID(), weight: 0, reps: 0, completed: false, type: 'N' as const }],
-                         restTime: exInfo?.restTime || 90,
-                         order: idx,
-                      };
-                   });
-                   setState(p => ({
-                     ...p,
-                     baselinePersonalBests: snapshotPersonalBests(p.personalBests),
-                     currentDay: {
-                       id: generateUUID(),
-                       name,
-                       date: Date.now(),
-                       exercises: cloned,
-                       startTime: Date.now(),
-                       endTime: null,
-                       fatigue,
-                       sleepHours: sleep,
-                       symptomAlert: !!symptomAlert,
-                       notes: undefined,
-                     }
-                   }));
-                } else {
-                   setState(p => ({
-                     ...p,
-                     baselinePersonalBests: snapshotPersonalBests(p.personalBests),
-                     currentDay: {
-                       id: generateUUID(),
-                       name,
-                       date: Date.now(),
-                       exercises: [],
-                       startTime: Date.now(),
-                       endTime: null,
-                       fatigue,
-                       sleepHours: sleep,
-                       symptomAlert: !!symptomAlert,
-                       notes: undefined,
-                     }
-                   }));
-                }
-                setShowFatigueModal(false);
-                setPendingStart(null);
-                setView('ACTIVE');
-             }}
-          />
         </Animated.View>
       </KeyboardAvoidingView>
       <Animated.View 
@@ -3430,6 +3384,64 @@ function ExecutionApp() {
       >
          <BottomNav activeTab={currentTab} onTabChange={setCurrentTab} />
       </Animated.View>
+      {showFatigueModal ? (
+        <FatigueInputModal
+          visible={showFatigueModal}
+          onClose={() => setShowFatigueModal(false)}
+          onSubmit={(fatigue, sleep, symptomAlert) => {
+            if (!pendingStart) return;
+            const { name, routine } = pendingStart;
+            if (routine) {
+              const cloned = routine.plannedExercises.map((exName, idx) => {
+                const exInfo = EXERCISES.find(e => e.name === exName || e.id === exName);
+                return {
+                  id: exInfo?.id || resolveId(exName),
+                  name: exInfo?.name || exName,
+                  sets: [{ id: generateUUID(), weight: 0, reps: 0, completed: false, type: 'N' as const }],
+                  restTime: exInfo?.restTime || 90,
+                  order: idx,
+                };
+              });
+              setState(p => ({
+                ...p,
+                baselinePersonalBests: snapshotPersonalBests(p.personalBests),
+                currentDay: {
+                  id: generateUUID(),
+                  name,
+                  date: Date.now(),
+                  exercises: cloned,
+                  startTime: Date.now(),
+                  endTime: null,
+                  fatigue,
+                  sleepHours: sleep,
+                  symptomAlert: !!symptomAlert,
+                  notes: undefined,
+                }
+              }));
+            } else {
+              setState(p => ({
+                ...p,
+                baselinePersonalBests: snapshotPersonalBests(p.personalBests),
+                currentDay: {
+                  id: generateUUID(),
+                  name,
+                  date: Date.now(),
+                  exercises: [],
+                  startTime: Date.now(),
+                  endTime: null,
+                  fatigue,
+                  sleepHours: sleep,
+                  symptomAlert: !!symptomAlert,
+                  notes: undefined,
+                }
+              }));
+            }
+            setShowFatigueModal(false);
+            setPendingStart(null);
+            setView('ACTIVE');
+          }}
+        />
+      ) : null}
       {/* REST TIMER OVERLAY — replaces the old RestTimer component */}
       <RestTimerOverlay
         active={restTimer.active}
@@ -3517,7 +3529,8 @@ function ExecutionApp() {
           onOpen={() => setVoiceVisible(true)}
           onClose={() => setVoiceVisible(false)}
           customFoods={voiceCustomFoods}
-          bottomOffset={view === 'HOME' ? navHeight + 16 : 24}
+          bottomOffset={view === 'HOME' ? navHeight + 14 : 24}
+          showFloatingButton={view === 'HOME'}
           onExecuteIntent={handleExecuteVoiceIntent}
         />
       )}

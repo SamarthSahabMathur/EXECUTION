@@ -14,15 +14,15 @@
 
 import React, { useState, memo, useCallback } from 'react';
 import {
-  View, StyleSheet, ScrollView, SafeAreaView, TextInput,
-  KeyboardAvoidingView, Platform, TouchableOpacity,
+  View, StyleSheet, ScrollView, TextInput,
+  Platform, TouchableOpacity,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Plus, ArrowLeft, Dumbbell } from 'lucide-react-native';
 import AppleText from './ui/AppleText';
 import AppleButton from './ui/AppleButton';
 import { Colors, Spacing, Shadows } from '../theme';
 import { Routine } from '../utils/storage';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface Props {
   routines: Routine[];
@@ -51,8 +51,8 @@ const StartWorkoutScreen: React.FC<Props> = ({ routines, onBack, onStart }) => {
   }, []);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <View style={styles.flex}>
         {/* HEADER */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
@@ -76,7 +76,6 @@ const StartWorkoutScreen: React.FC<Props> = ({ routines, onBack, onStart }) => {
               placeholder="Push Day, Morning Blast…"
               value={name}
               onChangeText={setName}
-              autoFocus
               placeholderTextColor="#C7C7CC"
               returnKeyType="done"
             />
@@ -111,14 +110,14 @@ const StartWorkoutScreen: React.FC<Props> = ({ routines, onBack, onStart }) => {
           ))}
         </ScrollView>
 
-        <View style={[styles.footer, { paddingBottom: Math.max(20, insets.bottom) }]}>
+        <View style={[styles.footer, { paddingBottom: Math.max(16, insets.bottom) }]}>
           <AppleButton
             title={selectedRoutine ? `Start ${selectedRoutine.name}` : 'Start Empty Session'}
             onPress={handleStart}
             disabled={!name.trim()}
           />
         </View>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   );
 };
@@ -149,7 +148,9 @@ const RoutineSelectorItem = memo(({
       </View>
       <View style={styles.cardText}>
         <AppleText style={styles.cardTitle} numberOfLines={1}>{routine.name}</AppleText>
-        <AppleText style={styles.cardSub}>{routine.plannedExercises.length} exercises</AppleText>
+        <AppleText style={styles.cardSub}>
+          {routine.plannedExercises.length} exercise{routine.plannedExercises.length === 1 ? '' : 's'}
+        </AppleText>
       </View>
       {isSelected && <View style={styles.radioRing}><View style={styles.radioDot} /></View>}
     </TouchableOpacity>

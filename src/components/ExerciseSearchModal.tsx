@@ -7,9 +7,9 @@ import {
   TouchableOpacity,
   FlatList,
   Platform,
-  SafeAreaView,
   KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import AppleText from './ui/AppleText';
 import { Colors, Shadows } from '../theme';

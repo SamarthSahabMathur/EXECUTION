@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Modal,
   View,
+  ScrollView,
   StyleSheet,
   TouchableOpacity,
   Pressable,
@@ -81,12 +82,14 @@ export const FatigueInputModal: React.FC<Props> = ({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="fade"
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
         <Pressable style={styles.backdrop} onPress={onClose} />
-        <View style={styles.card}>
+        <View style={[styles.card, { maxHeight: '88%' }]}>
+          <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerTitleRow}>
@@ -217,6 +220,7 @@ export const FatigueInputModal: React.FC<Props> = ({
               </AppleText>
             </TouchableOpacity>
           ) : null}
+          </ScrollView>
         </View>
       </View>
     </Modal>

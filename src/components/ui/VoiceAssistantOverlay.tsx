@@ -38,6 +38,7 @@ interface Props {
   onClose: () => void;
   customFoods?: FoodItem[];
   bottomOffset?: number;
+  showFloatingButton?: boolean;
   onExecuteIntent: (intent: ParsedVoiceIntent) => Promise<VoiceExecutionResult> | VoiceExecutionResult;
 }
 
@@ -47,6 +48,7 @@ const VoiceAssistantOverlay: React.FC<Props> = ({
   onClose,
   customFoods = [],
   bottomOffset = 82,
+  showFloatingButton = true,
   onExecuteIntent,
 }) => {
   const [typedInput, setTypedInput] = useState('');
@@ -129,7 +131,7 @@ const VoiceAssistantOverlay: React.FC<Props> = ({
   return (
     <>
       {/* Floating Mic FAB */}
-      {!visible && (
+      {!visible && showFloatingButton && (
         <TouchableOpacity
           onPress={() => {
             onOpen();

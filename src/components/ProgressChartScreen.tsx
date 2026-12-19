@@ -2,12 +2,11 @@ import React, { useState, useMemo } from 'react';
 import {
   View,
   StyleSheet,
-  SafeAreaView,
   ScrollView,
   TouchableOpacity,
   Dimensions,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppleText from './ui/AppleText';
 import { Colors, Shadows } from '../theme';
 import {
@@ -154,7 +153,7 @@ export const ProgressChartScreen: React.FC<Props> = ({
   }, [uniqueExercises, selectedExId, history]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       {/* Header */}
       <View style={styles.header}>
         <TouchableOpacity

@@ -13,9 +13,9 @@
 
 import React, { memo, useCallback } from 'react';
 import {
-  View, StyleSheet, TouchableOpacity,
-  SafeAreaView, FlatList
+  View, StyleSheet, TouchableOpacity, FlatList,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LayoutGrid, Trash2, Plus, ArrowLeft, Pencil, ChevronUp, ChevronDown } from 'lucide-react-native';
 import AppleText from './ui/AppleText';
 import { Colors, Shadows } from '../theme';
@@ -80,7 +80,7 @@ const RoutinesScreen: React.FC<Props> = ({ routines, onBack, onSelect, onEdit, o
   );
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       {/* HEADER */}
       <View style={styles.header}>
         <TouchableOpacity onPress={onBack} style={styles.backBtn} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>

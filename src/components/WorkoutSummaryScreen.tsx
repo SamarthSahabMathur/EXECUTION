@@ -3,11 +3,10 @@ import {
   View,
   StyleSheet,
   ScrollView,
-  SafeAreaView,
   TouchableOpacity,
   Platform,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import AppleText from './ui/AppleText';
 import AppleButton from './ui/AppleButton';
@@ -104,7 +103,7 @@ export const WorkoutSummaryScreen: React.FC<Props> = ({
   }, [session.date]);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(24, insets.bottom + 16) }]}

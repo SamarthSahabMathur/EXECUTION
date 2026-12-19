@@ -7,8 +7,8 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import AppleText from './ui/AppleText';
 import AppleButton from './ui/AppleButton';
 import { Colors } from '../theme';
