@@ -80,7 +80,9 @@ import VoiceAssistantOverlay, { VoiceExecutionResult } from './src/components/ui
 import {
   addMealEntryRecord,
   deleteMealEntryRecord,
+  hasRecentLocalNutritionMutation,
   loadMealEntriesForDate,
+  markLocalNutritionMutation,
 } from './src/utils/mealEntriesStorage';
 import { loadCustomFoods } from './src/utils/customFoodsStorage';
 import { serializeAppBackup, parseAndValidateBackup } from './src/utils/backupExport';
@@ -1156,7 +1158,15 @@ function ExecutionApp() {
             };
         });
 
-        setState(prev => ({ ...prev, nutritionLogs: { ...prev.nutritionLogs, ...cloudLogs } }));
+        setState(prev => {
+            const merged = { ...(prev.nutritionLogs || {}) };
+            for (const [dateKey, row] of Object.entries(cloudLogs)) {
+                if (!hasRecentLocalNutritionMutation(dateKey)) {
+                    merged[dateKey] = row;
+                }
+            }
+            return { ...prev, nutritionLogs: merged };
+        });
     } catch (e) {
         console.warn('[Sync] Nutrition fetch failed:', e);
     }
@@ -2915,36 +2925,39 @@ function ExecutionApp() {
           (acc, i) => (i.food.name.toLowerCase().includes('egg') && !i.food.name.toLowerCase().includes('white') ? acc + i.quantity : acc),
           0
         );
-        const nextDay = {
-          ...prevDay,
-          protein: Math.round(((prevDay.protein || 0) + totalMacros.protein) * 10) / 10,
-          calories: Math.round((prevDay.calories || 0) + totalMacros.calories),
-          carbs: Math.round(((prevDay.carbs || 0) + totalMacros.carbs) * 10) / 10,
-          fat: Math.round(((prevDay.fat || 0) + totalMacros.fat) * 10) / 10,
-          eggs_count: Math.round((prevDay.eggs_count || 0) + eggsDelta),
-          whey_taken:
-            prevDay.whey_taken || itemsSummary.toLowerCase().includes('whey'),
-        };
 
+        markLocalNutritionMutation(today);
         const { entry } = await addMealEntryRecord(today, totalMacros, itemsSummary, Math.round(eggsDelta));
+        const latestPrevDay = stateRef.current.nutritionLogs?.[today] || prevDay;
+        const finalDay = {
+          ...latestPrevDay,
+          protein: Math.round(((latestPrevDay.protein || 0) + totalMacros.protein) * 10) / 10,
+          calories: Math.round((latestPrevDay.calories || 0) + totalMacros.calories),
+          carbs: Math.round(((latestPrevDay.carbs || 0) + totalMacros.carbs) * 10) / 10,
+          fat: Math.round(((latestPrevDay.fat || 0) + totalMacros.fat) * 10) / 10,
+          eggs_count: Math.round((latestPrevDay.eggs_count || 0) + eggsDelta),
+          whey_taken:
+            latestPrevDay.whey_taken || itemsSummary.toLowerCase().includes('whey'),
+        };
         setState((prev) => ({
           ...prev,
-          nutritionLogs: { ...(prev.nutritionLogs || {}), [today]: nextDay },
+          nutritionLogs: { ...(prev.nutritionLogs || {}), [today]: finalDay },
         }));
-        syncNutritionLog(today, nextDay);
+        syncNutritionLog(today, finalDay);
 
         return {
           ok: true,
           message: `Logged ${itemsSummary} (+${Math.round(totalMacros.calories)} kcal, +${Math.round(totalMacros.protein)}g protein).`,
           undoLabel: 'Undo',
           onUndo: async () => {
+            markLocalNutritionMutation(today);
             const list = await loadMealEntriesForDate(today);
             await deleteMealEntryRecord(today, entry.id, list);
             setState((prev) => ({
               ...prev,
-              nutritionLogs: { ...(prev.nutritionLogs || {}), [today]: prevDay },
+              nutritionLogs: { ...(prev.nutritionLogs || {}), [today]: latestPrevDay },
             }));
-            syncNutritionLog(today, prevDay);
+            syncNutritionLog(today, latestPrevDay);
           },
         };
       }

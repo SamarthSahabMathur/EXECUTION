@@ -9,7 +9,10 @@ import {
   LoggedMealEntry,
   addMealEntryRecord,
   deleteMealEntryRecord,
+  hasRecentLocalNutritionMutation,
   loadMealEntriesForDate,
+  markLocalNutritionMutation,
+  subscribeMealEntriesChanged,
 } from '../utils/mealEntriesStorage';
 
 export interface NutritionLogState {
@@ -135,6 +138,9 @@ export const useNutritionLog = (
         .maybeSingle();
       if (error) throw error;
       if (data && isMountedRef.current) {
+        if (hasRecentLocalNutritionMutation(date)) {
+          return;
+        }
         const merged: NutritionLogState = {
           protein: data.protein || 0,
           calories: data.calories || 0,
@@ -192,7 +198,58 @@ export const useNutritionLog = (
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Keep hook state synchronized when nutritionLogs changes externally (e.g. Voice Assistant or cloud sync)
+  useEffect(() => {
+    const extProtein = initialData?.protein || 0;
+    const extCalories = initialData?.calories || 0;
+    const extCarbs = initialData?.carbs || 0;
+    const extFat = initialData?.fat || 0;
+    const extWhey = !!initialData?.whey_taken;
+    const extEggs = initialData?.eggs_count || 0;
+    const cur = logStateRef.current;
+
+    if (
+      extProtein !== cur.protein ||
+      extCalories !== cur.calories ||
+      extCarbs !== cur.carbs ||
+      extFat !== cur.fat ||
+      extWhey !== cur.wheyTaken ||
+      extEggs !== cur.eggsCount
+    ) {
+      setLogState({
+        protein: extProtein,
+        calories: extCalories,
+        carbs: extCarbs,
+        fat: extFat,
+        wheyTaken: extWhey,
+        eggsCount: extEggs,
+      });
+      setLoading(false);
+    }
+  }, [
+    initialData?.protein,
+    initialData?.calories,
+    initialData?.carbs,
+    initialData?.fat,
+    initialData?.whey_taken,
+    initialData?.eggs_count,
+  ]);
+
+  // Reload today's logged meal entries when changed from outside this hook (e.g. Voice logging)
+  useEffect(() => {
+    const unsub = subscribeMealEntriesChanged((changedDate) => {
+      if (changedDate !== dateStr || !isMountedRef.current) return;
+      loadMealEntriesForDate(dateStr)
+        .then((entries) => {
+          if (isMountedRef.current) setTodayMeals(entries);
+        })
+        .catch(() => {});
+    });
+    return unsub;
+  }, [dateStr]);
+
   const saveLogOptimistic = (newState: NutritionLogState) => {
+    markLocalNutritionMutation(dateStr);
     setLogState(newState);
     if (onUpdateLocalLog) {
       onUpdateLocalLog(dateStr, {
@@ -227,6 +284,7 @@ export const useNutritionLog = (
       addition: MacroTotals,
       meta?: MealLogEntryMeta
     ): Promise<{ ok: boolean; synced: boolean; error?: string }> => {
+      markLocalNutritionMutation(dateStr);
       const prev = logStateRef.current;
       const summed = addNutritionTotals(
         {
@@ -288,6 +346,7 @@ export const useNutritionLog = (
 
   const removeMealEntry = useCallback(
     async (entry: LoggedMealEntry) => {
+      markLocalNutritionMutation(dateStr);
       const prev = logStateRef.current;
       const nextState: NutritionLogState = {
         calories: Math.max(0, Math.round(prev.calories - entry.calories)),

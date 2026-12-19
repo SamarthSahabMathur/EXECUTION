@@ -7,6 +7,35 @@ import { supabase } from './supabase';
 const MEAL_ENTRIES_KEY = '@execution_meal_entries_v1';
 const MEAL_PRESETS_KEY = '@execution_meal_presets_v1';
 
+const mealEntryListeners = new Set<(date: string) => void>();
+const localNutritionMutations: Record<string, number> = {};
+
+export function subscribeMealEntriesChanged(listener: (date: string) => void): () => void {
+  mealEntryListeners.add(listener);
+  return () => {
+    mealEntryListeners.delete(listener);
+  };
+}
+
+function notifyMealEntriesChanged(date: string) {
+  mealEntryListeners.forEach((cb) => {
+    try {
+      cb(date);
+    } catch {
+      // Ignore subscriber errors
+    }
+  });
+}
+
+export function markLocalNutritionMutation(date: string) {
+  localNutritionMutations[date] = Date.now();
+}
+
+export function hasRecentLocalNutritionMutation(date: string, windowMs = 20000): boolean {
+  const ts = localNutritionMutations[date];
+  return typeof ts === 'number' && Date.now() - ts < windowMs;
+}
+
 export interface LoggedMealEntry {
   id: string;
   date: string;
@@ -102,6 +131,8 @@ export async function addMealEntryRecord(
   const current = await loadMealEntriesForDate(date);
   const next = [entry, ...current];
   await AsyncStorage.setItem(`${MEAL_ENTRIES_KEY}:${date}`, JSON.stringify(next));
+  markLocalNutritionMutation(date);
+  notifyMealEntriesChanged(date);
 
   fireAndForget(async () => {
     const uid = await getCachedUserId();
@@ -128,6 +159,8 @@ export async function deleteMealEntryRecord(
 ): Promise<LoggedMealEntry[]> {
   const next = currentList.filter((e) => e.id !== entryId);
   await AsyncStorage.setItem(`${MEAL_ENTRIES_KEY}:${date}`, JSON.stringify(next));
+  markLocalNutritionMutation(date);
+  notifyMealEntriesChanged(date);
 
   fireAndForget(async () => {
     const uid = await getCachedUserId();
