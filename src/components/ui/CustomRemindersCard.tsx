@@ -9,8 +9,9 @@ import {
   View,
   StyleSheet,
 } from 'react-native';
-import { Bell, Plus, Trash2, Clock } from 'lucide-react-native';
+import { Bell, Plus, Trash2 } from 'lucide-react-native';
 import AppleText from './AppleText';
+import ManualTimePicker from './ManualTimePicker';
 import { Colors, Shadows } from '../../theme';
 import {
   CUSTOM_REMINDER_PRESETS,
@@ -42,12 +43,6 @@ const CustomRemindersCard: React.FC<Props> = ({
   const [selectedDays, setSelectedDays] = useState<WeekdayKey[]>(['monday', 'wednesday', 'friday']);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-
-  const adjustTime = (deltaMin: number) => {
-    const total = (hour * 60 + minute + deltaMin + 1440) % 1440;
-    setHour(Math.floor(total / 60));
-    setMinute(total % 60);
-  };
 
   const toggleDay = (day: WeekdayKey) => {
     setSelectedDays((prev) =>
@@ -228,25 +223,15 @@ const CustomRemindersCard: React.FC<Props> = ({
               onChangeText={setBody}
             />
 
-            <View style={styles.timeHeaderRow}>
-              <Clock size={14} color={Colors.primary} />
-              <AppleText style={styles.timeBig}>{formatReminderTime12h(hour, minute)}</AppleText>
-            </View>
-
-            <View style={styles.adjustRow}>
-              <TouchableOpacity onPress={() => adjustTime(-60)} style={styles.adjustBtn}>
-                <AppleText style={styles.adjustTxt}>− 1 hr</AppleText>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => adjustTime(60)} style={styles.adjustBtn}>
-                <AppleText style={styles.adjustTxt}>+ 1 hr</AppleText>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => adjustTime(-15)} style={styles.adjustBtn}>
-                <AppleText style={styles.adjustTxt}>− 15m</AppleText>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => adjustTime(15)} style={styles.adjustBtn}>
-                <AppleText style={styles.adjustTxt}>+ 15m</AppleText>
-              </TouchableOpacity>
-            </View>
+            <AppleText style={styles.inputLabel}>TIME</AppleText>
+            <ManualTimePicker
+              hour={hour}
+              minute={minute}
+              onChange={({ hour: nextHour, minute: nextMinute }) => {
+                setHour(nextHour);
+                setMinute(nextMinute);
+              }}
+            />
 
             <AppleText style={styles.inputLabel}>REPEAT</AppleText>
             <View style={styles.repeatRow}>
@@ -447,37 +432,6 @@ const styles = StyleSheet.create({ // @allow-raw-styles
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
-    color: Colors.textPrimary,
-  },
-  timeHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 14,
-    marginBottom: 8,
-  },
-  timeBig: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-  },
-  adjustRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  adjustBtn: {
-    backgroundColor: '#F2F2F7',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 9,
-  },
-  adjustTxt: {
-    fontSize: 12,
-    fontWeight: '700',
     color: Colors.textPrimary,
   },
   repeatRow: {

@@ -20,6 +20,7 @@ import type { WeeklySchedule, WeeklyScheduleSlot, WeekdayKey } from '../utils/we
 import { normalizeWeeklySchedule, WEEKDAYS, getWeekdayKey } from '../utils/weeklySchedule';
 import { DEFAULT_WORKOUT_REMINDERS, type CustomReminder, type WorkoutReminderPreferences } from '../utils/workoutReminders';
 import CustomRemindersCard from './ui/CustomRemindersCard';
+import ManualTimePicker from './ui/ManualTimePicker';
 import {
   MEDICAL_COACHING_DISCLAIMER,
   SAFETY_STOP_WARNING,
@@ -106,11 +107,6 @@ const SplitTab = ({
   });
   const formatReminderTime = (hour: number, minute: number) =>
     new Date(2020, 0, 1, hour, minute).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const adjustReminderTime = (minutes: number) => {
-    const current = reminderTimeDraft.hour * 60 + reminderTimeDraft.minute;
-    const next = (current + minutes + 1440) % 1440;
-    setReminderTimeDraft({ hour: Math.floor(next / 60), minute: next % 60 });
-  };
   const saveReminderPreferences = async (next: WorkoutReminderPreferences) => {
     if (!onUpdateWorkoutReminders) return false;
     setIsSavingReminder(true);
@@ -330,31 +326,18 @@ const SplitTab = ({
       <Modal
         visible={showReminderTimePicker}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setShowReminderTimePicker(false)}
       >
         <View style={styles.reminderModalBackdrop}>
           <View style={styles.reminderModalCard}>
             <AppleText style={styles.reminderModalTitle}>Choose reminder time</AppleText>
-            <AppleText style={styles.reminderModalTime}>
-              {formatReminderTime(reminderTimeDraft.hour, reminderTimeDraft.minute)}
-            </AppleText>
-            <View style={styles.reminderAdjustRow}>
-              <TouchableOpacity onPress={() => adjustReminderTime(-60)} style={styles.reminderAdjustButton} activeOpacity={0.75}>
-                <AppleText style={styles.reminderAdjustText}>− 1 hour</AppleText>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => adjustReminderTime(60)} style={styles.reminderAdjustButton} activeOpacity={0.75}>
-                <AppleText style={styles.reminderAdjustText}>+ 1 hour</AppleText>
-              </TouchableOpacity>
-            </View>
-            <View style={styles.reminderAdjustRow}>
-              <TouchableOpacity onPress={() => adjustReminderTime(-15)} style={styles.reminderAdjustButton} activeOpacity={0.75}>
-                <AppleText style={styles.reminderAdjustText}>− 15 min</AppleText>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => adjustReminderTime(15)} style={styles.reminderAdjustButton} activeOpacity={0.75}>
-                <AppleText style={styles.reminderAdjustText}>+ 15 min</AppleText>
-              </TouchableOpacity>
-            </View>
+            <ManualTimePicker
+              hour={reminderTimeDraft.hour}
+              minute={reminderTimeDraft.minute}
+              onChange={setReminderTimeDraft}
+            />
             <AppleText style={styles.reminderModalNote}>The reminder repeats weekly at this local time.</AppleText>
             <View style={styles.reminderModalActions}>
               <TouchableOpacity onPress={() => setShowReminderTimePicker(false)} style={styles.reminderCancelButton} activeOpacity={0.75}>
@@ -745,11 +728,7 @@ const styles = StyleSheet.create({ // @allow-raw-styles
   reminderError: { fontSize: 12, color: Colors.error, lineHeight: 17, marginTop: 8 },
   reminderModalBackdrop: { flex: 1, backgroundColor: 'rgba(10,10,10,0.44)', justifyContent: 'center', alignItems: 'center', padding: 20 },
   reminderModalCard: { width: '100%', maxWidth: 360, borderRadius: Radius.lg, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.border, padding: 20 },
-  reminderModalTitle: { fontSize: 17, fontWeight: '700', color: Colors.textPrimary, textAlign: 'center' },
-  reminderModalTime: { fontSize: 34, fontWeight: '800', color: Colors.textPrimary, textAlign: 'center', marginTop: 14, marginBottom: 16 },
-  reminderAdjustRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
-  reminderAdjustButton: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background, paddingVertical: 11 },
-  reminderAdjustText: { fontSize: 13, fontWeight: '600', color: Colors.textPrimary },
+  reminderModalTitle: { fontSize: 17, fontWeight: '700', color: Colors.textPrimary, textAlign: 'center', marginBottom: 6 },
   reminderModalNote: { fontSize: 12, color: Colors.textSecondary, textAlign: 'center', marginTop: 14, lineHeight: 17 },
   reminderModalActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10, marginTop: 20 },
   reminderCancelButton: { paddingHorizontal: 12, paddingVertical: 10 },

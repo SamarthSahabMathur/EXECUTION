@@ -37,6 +37,10 @@ import {
   CUSTOM_REMINDER_PRESETS,
   describeCustomReminder,
   formatReminderTime12h,
+  from12HourParts,
+  parseManualHourInput,
+  shiftTimeMinutes,
+  to12HourParts,
 } from '../src/utils/customReminderHelpers';
 import { calculateBarbellPlates } from '../src/utils/plateCalculator';
 import {
@@ -1610,6 +1614,24 @@ test('52. JSON backup export & restore validation guards against corrupt payload
   assert.strictEqual(badJson.valid, false);
   const wrongShape = parseAndValidateBackup('{"hello":"world"}');
   assert.strictEqual(wrongShape.valid, false);
+});
+
+test('53. Manual time picker helpers convert 12h/24h inputs and shift exact minutes', () => {
+  assert.deepStrictEqual(to12HourParts(0, 7), { hour12: 12, minute: 7, period: 'AM' });
+  assert.deepStrictEqual(to12HourParts(12, 45), { hour12: 12, minute: 45, period: 'PM' });
+  assert.deepStrictEqual(to12HourParts(21, 5), { hour12: 9, minute: 5, period: 'PM' });
+
+  assert.deepStrictEqual(from12HourParts(12, 30, 'AM'), { hour: 0, minute: 30 });
+  assert.deepStrictEqual(from12HourParts(12, 30, 'PM'), { hour: 12, minute: 30 });
+  assert.deepStrictEqual(from12HourParts(7, 22, 'PM'), { hour: 19, minute: 22 });
+
+  assert.deepStrictEqual(parseManualHourInput('6', 'AM'), { hour24: 6, hour12: 6, period: 'AM' });
+  assert.deepStrictEqual(parseManualHourInput('21', 'AM'), { hour24: 21, hour12: 9, period: 'PM' });
+  assert.deepStrictEqual(parseManualHourInput('0', 'PM'), { hour24: 0, hour12: 12, period: 'AM' });
+  assert.strictEqual(parseManualHourInput('25', 'AM'), null);
+
+  assert.deepStrictEqual(shiftTimeMinutes(0, 0, -1), { hour: 23, minute: 59 });
+  assert.deepStrictEqual(shiftTimeMinutes(23, 59, 1), { hour: 0, minute: 0 });
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);
