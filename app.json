@@ -2,6 +2,7 @@
   "expo": {
     "name": "Execution",
     "slug": "execution",
+    "scheme": "execution",
     "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -24,9 +25,6 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#F6F8FF"
-      },
-      "navigationBar": {
-        "backgroundColor": "transparent"
       }
     },
     "web": {
@@ -42,6 +40,22 @@
         "projectId": "35df8ad0-27b0-4e9a-9bd1-726d9dcaafc9"
       }
     },
-    "owner": "sam062001"
+    "owner": "sam062001",
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Execution to listen to hands-free voice commands for logging workouts, meals, and reminders.",
+          "speechRecognitionPermission": "Allow Execution to transcribe voice commands locally on your device.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.tts"
+          ]
+        }
+      ]
+    ],
+    "androidNavigationBar": {
+      "backgroundColor": "#F6F8FF"
+    }
   }
 }

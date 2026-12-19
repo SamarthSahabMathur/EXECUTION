@@ -150,6 +150,20 @@ on routines for all
 using (auth.uid() = user_id)
 with check (auth.uid() = user_id);
 
+-- WEEKLY TRAINING SCHEDULE: ROUTINES, AUTOMATIC SPLIT DAYS, AND REST DAYS
+create table if not exists weekly_schedules (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  schedule jsonb not null default '{"monday":{"type":"auto"},"tuesday":{"type":"auto"},"wednesday":{"type":"auto"},"thursday":{"type":"auto"},"friday":{"type":"auto"},"saturday":{"type":"auto"},"sunday":{"type":"auto"}}'::jsonb,
+  updated_at timestamp with time zone not null default now()
+);
+
+alter table weekly_schedules enable row level security;
+drop policy if exists "Users can access own weekly schedule" on weekly_schedules;
+create policy "Users can access own weekly schedule"
+on weekly_schedules for all
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
 -- NUTRITION MEAL ENTRIES
 create table if not exists nutrition_meal_entries (
   id uuid primary key default uuid_generate_v4(),
@@ -191,5 +205,18 @@ alter table custom_foods enable row level security;
 drop policy if exists "User access own custom foods" on custom_foods;
 create policy "User access own custom foods"
 on custom_foods for all
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
+
+-- CUSTOM REMINDERS
+create table if not exists custom_reminders (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  reminders jsonb not null default '[]'::jsonb,
+  updated_at timestamp with time zone not null default now()
+);
+alter table custom_reminders enable row level security;
+drop policy if exists "Users can access own custom reminders" on custom_reminders;
+create policy "Users can access own custom reminders"
+on custom_reminders for all
 using (auth.uid() = user_id)
 with check (auth.uid() = user_id);

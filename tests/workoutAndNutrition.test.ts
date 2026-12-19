@@ -29,6 +29,21 @@ import {
 import { suggestNextWorkout } from '../src/utils/routineCoach';
 import { generateWeeklyCoachReport } from '../src/utils/weeklyReport';
 import {
+  containsWakePhrase,
+  parseVoiceCommand,
+  stripWakePhrase,
+} from '../src/utils/voiceCommands';
+import {
+  CUSTOM_REMINDER_PRESETS,
+  describeCustomReminder,
+  formatReminderTime12h,
+} from '../src/utils/customReminderHelpers';
+import { calculateBarbellPlates } from '../src/utils/plateCalculator';
+import {
+  parseAndValidateBackup,
+  serializeAppBackup,
+} from '../src/utils/backupExport';
+import {
   evaluateSessionPRs,
   isSetPersonalBest,
   mergeSessionIntoPersonalBests,
@@ -1456,6 +1471,145 @@ test('46. Group F & G: Weekly AI Coach Report stays grounded in stored data & fl
   assert.strictEqual(report.recoveryOverview.avgSleepHours, null); // no fabricated sleep!
   assert(report.dataCompleteness.notes.some((n) => n.toLowerCase().includes('sleep')));
   assert(report.coachObservations.some((o) => o.toLowerCase().includes('protein')));
+});
+
+test('47. Voice parser: creates daily, relative, and weekday custom reminders from spoken text', () => {
+  const now = new Date('2026-12-19T10:00:00').getTime();
+
+  const dailyRem = parseVoiceCommand('Remind me to take creatine at 9 pm', { nowMs: now });
+  assert.strictEqual(dailyRem.kind, 'add_reminder');
+  if (dailyRem.kind === 'add_reminder') {
+    assert.strictEqual(dailyRem.reminder.hour, 21);
+    assert.strictEqual(dailyRem.reminder.minute, 0);
+    assert.strictEqual(dailyRem.reminder.repeatType, 'daily');
+    assert(dailyRem.reminder.title.toLowerCase().includes('creatine'));
+  }
+
+  const relRem = parseVoiceCommand('Remind me in 30 minutes to stretch', { nowMs: now });
+  assert.strictEqual(relRem.kind, 'add_reminder');
+  if (relRem.kind === 'add_reminder') {
+    assert.strictEqual(relRem.reminder.repeatType, 'once');
+    assert.strictEqual(relRem.reminder.hour, 10);
+    assert.strictEqual(relRem.reminder.minute, 30);
+    assert(typeof relRem.reminder.fireAtMs === 'number' && relRem.reminder.fireAtMs > now);
+  }
+
+  const wkRem = parseVoiceCommand('Notify me every monday and friday at 7:30 am to weigh in', { nowMs: now });
+  assert.strictEqual(wkRem.kind, 'add_reminder');
+  if (wkRem.kind === 'add_reminder') {
+    assert.strictEqual(wkRem.reminder.repeatType, 'weekdays');
+    assert.deepStrictEqual(wkRem.reminder.weekdays, ['monday', 'friday']);
+    assert.strictEqual(wkRem.reminder.hour, 7);
+    assert.strictEqual(wkRem.reminder.minute, 30);
+  }
+});
+
+test('48. Voice parser: strips wake phrase and resolves nutrition items & direct macros offline', () => {
+  assert(containsWakePhrase('Hey Coach add three boiled eggs'));
+  assert.strictEqual(stripWakePhrase('Hey Coach, add 3 eggs'), 'add 3 eggs');
+
+  const multiFood = parseVoiceCommand('Hey Coach, I ate 3 eggs and 200g paneer');
+  assert.strictEqual(multiFood.kind, 'log_food');
+  if (multiFood.kind === 'log_food') {
+    assert.strictEqual(multiFood.items.length, 2);
+    assert(multiFood.items[0].totals.protein > 15);
+    assert(multiFood.items[1].totals.protein > 30);
+  }
+
+  const directMacro = parseVoiceCommand('Log 550 calories and 35g protein');
+  assert.strictEqual(directMacro.kind, 'log_food');
+  if (directMacro.kind === 'log_food') {
+    assert.strictEqual(directMacro.directMacros?.calories, 550);
+    assert.strictEqual(directMacro.directMacros?.protein, 35);
+  }
+});
+
+test('49. Voice parser: handles workout sets, RIR, timer, weigh-ins, and navigation', () => {
+  const setCmd = parseVoiceCommand('Log 60 kg for 8 reps Bench Press');
+  assert.strictEqual(setCmd.kind, 'log_set');
+  if (setCmd.kind === 'log_set') {
+    assert.strictEqual(setCmd.weight, 60);
+    assert.strictEqual(setCmd.reps, 8);
+    assert.strictEqual(setCmd.exerciseHint, 'bench press');
+  }
+
+  const rirCmd = parseVoiceCommand('Set RIR 2');
+  assert.strictEqual(rirCmd.kind, 'set_rir');
+  if (rirCmd.kind === 'set_rir') assert.strictEqual(rirCmd.rir, 2);
+
+  const timerCmd = parseVoiceCommand('Skip rest');
+  assert.strictEqual(timerCmd.kind, 'rest_timer');
+
+  const navCmd = parseVoiceCommand('Open nutrition');
+  assert.strictEqual(navCmd.kind, 'navigate');
+  if (navCmd.kind === 'navigate') assert.strictEqual(navCmd.screen, 'NUTRITION');
+
+  const wtCmd = parseVoiceCommand('Log weight 71.5 kg');
+  assert.strictEqual(wtCmd.kind, 'log_weight');
+  if (wtCmd.kind === 'log_weight') assert.strictEqual(wtCmd.weightKg, 71.5);
+});
+
+test('50. Custom reminder helpers format 12h time and repeat descriptions accurately', () => {
+  assert(CUSTOM_REMINDER_PRESETS.length >= 4);
+  assert.strictEqual(formatReminderTime12h(21, 0), '9:00 PM');
+  assert.strictEqual(formatReminderTime12h(0, 5), '12:05 AM');
+  const desc = describeCustomReminder({
+    id: 'r1',
+    title: 'Take Creatine',
+    hour: 21,
+    minute: 0,
+    repeatType: 'weekdays',
+    weekdays: ['monday', 'thursday'],
+    enabled: true,
+    createdAt: Date.now(),
+  });
+  assert.strictEqual(desc, 'Mon, Thu · 9:00 PM');
+});
+
+test('51. Barbell plate calculator computes exact per-side plates & below-bar safety messages', () => {
+  const res675 = calculateBarbellPlates(67.5);
+  assert.strictEqual(res675.achievableWeightKg, 67.5);
+  assert.strictEqual(res675.exactMatch, true);
+  assert.deepStrictEqual(res675.perSide, [
+    { weight: 20, count: 1 },
+    { weight: 2.5, count: 1 },
+    { weight: 1.25, count: 1 },
+  ]);
+
+  const res20 = calculateBarbellPlates(20);
+  assert.strictEqual(res20.perSide.length, 0);
+  assert(res20.label.includes('Empty 20kg bar'));
+
+  const res15 = calculateBarbellPlates(15);
+  assert.strictEqual(res15.isBelowBar, true);
+});
+
+test('52. JSON backup export & restore validation guards against corrupt payloads', () => {
+  const dummyState: any = {
+    version: 4,
+    exerciseDbVersion: 1,
+    currentDay: { id: 'c1', name: '', date: Date.now(), exercises: [], startTime: null },
+    history: [{ id: 'h1', name: 'Push A', date: Date.now(), exercises: [] }],
+    routines: [{ id: 'r1', name: 'Push A', plannedExercises: ['Bench Press'] }],
+    customExercises: [],
+    personalBests: {},
+    nutritionLogs: { '2026-12-19': { calories: 2200, protein: 130 } },
+    weightLogs: { '2026-12-19': 72 },
+    syncing: true,
+  };
+
+  const json = serializeAppBackup({ state: dummyState });
+  const ok = parseAndValidateBackup(json);
+  assert.strictEqual(ok.valid, true);
+  if (ok.valid) {
+    assert.strictEqual(ok.payload.state.routines?.length, 1);
+    assert.strictEqual((ok.payload.state as any).syncing, undefined); // stripped cleanly
+  }
+
+  const badJson = parseAndValidateBackup('{not json}');
+  assert.strictEqual(badJson.valid, false);
+  const wrongShape = parseAndValidateBackup('{"hello":"world"}');
+  assert.strictEqual(wrongShape.valid, false);
 });
 
 console.log(`\nALL ${passed} TESTS PASSED!`);

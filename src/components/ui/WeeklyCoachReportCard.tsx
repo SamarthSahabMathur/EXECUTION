@@ -20,6 +20,12 @@ interface Props {
 
 const WeeklyCoachReportCard: React.FC<Props> = ({ report, defaultExpanded = false }) => {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const hasWeeklyData =
+    report.trainingSummary.sessionsCompleted > 0 ||
+    report.nutritionSummary.daysLoggedOutOf7 > 0 ||
+    report.nutritionSummary.avgCalories != null ||
+    report.nutritionSummary.avgProtein != null ||
+    report.recoveryOverview.avgSleepHours != null;
 
   return (
     <View style={styles.card}>
@@ -53,27 +59,33 @@ const WeeklyCoachReportCard: React.FC<Props> = ({ report, defaultExpanded = fals
         </View>
       </TouchableOpacity>
 
-      {/* Quick Snapshot Row always visible */}
-      <View style={styles.kpiRow}>
-        <View style={styles.kpiBox}>
-          <AppleText style={styles.kpiVal}>{report.trainingSummary.totalWorkingSets}</AppleText>
-          <AppleText style={styles.kpiLbl}>Working Sets</AppleText>
+      {/* Show compact guidance until there is enough logged data for useful metrics. */}
+      {!hasWeeklyData ? (
+        <AppleText style={styles.emptySummary}>
+          No weekly workout, nutrition, or sleep data yet.
+        </AppleText>
+      ) : (
+        <View style={styles.kpiRow}>
+          <View style={styles.kpiBox}>
+            <AppleText style={styles.kpiVal}>{report.trainingSummary.totalWorkingSets}</AppleText>
+            <AppleText style={styles.kpiLbl}>Working Sets</AppleText>
+          </View>
+          <View style={styles.kpiBox}>
+            <AppleText style={styles.kpiVal}>{report.strengthProgress.improved.length}</AppleText>
+            <AppleText style={styles.kpiLbl}>Lifts Up</AppleText>
+          </View>
+          <View style={styles.kpiBox}>
+            <AppleText style={styles.kpiVal}>{report.nutritionSummary.daysLoggedOutOf7}/7</AppleText>
+            <AppleText style={styles.kpiLbl}>Food Logged</AppleText>
+          </View>
+          <View style={styles.kpiBox}>
+            <AppleText style={styles.kpiVal}>
+              {report.recoveryOverview.avgSleepHours !== null ? `${report.recoveryOverview.avgSleepHours}h` : '—'}
+            </AppleText>
+            <AppleText style={styles.kpiLbl}>Avg Sleep</AppleText>
+          </View>
         </View>
-        <View style={styles.kpiBox}>
-          <AppleText style={styles.kpiVal}>{report.strengthProgress.improved.length}</AppleText>
-          <AppleText style={styles.kpiLbl}>Lifts Up</AppleText>
-        </View>
-        <View style={styles.kpiBox}>
-          <AppleText style={styles.kpiVal}>{report.nutritionSummary.daysLoggedOutOf7}/7</AppleText>
-          <AppleText style={styles.kpiLbl}>Food Logged</AppleText>
-        </View>
-        <View style={styles.kpiBox}>
-          <AppleText style={styles.kpiVal}>
-            {report.recoveryOverview.avgSleepHours !== null ? `${report.recoveryOverview.avgSleepHours}h` : '—'}
-          </AppleText>
-          <AppleText style={styles.kpiLbl}>Avg Sleep</AppleText>
-        </View>
-      </View>
+      )}
 
       {expanded && (
         <View style={styles.body}>
@@ -270,6 +282,16 @@ const styles = StyleSheet.create({ // @allow-raw-styles
     fontSize: 12,
     fontWeight: '700',
     color: Colors.primary,
+  },
+  emptySummary: {
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#F5F7FB',
+    color: Colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
   },
   kpiRow: {
     flexDirection: 'row',

@@ -6,6 +6,7 @@ import React, {
   useMemo, 
   useCallback 
 } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   StyleSheet,
   View,
@@ -24,6 +25,9 @@ import {
   Pressable,
   Easing as RNEasing,
   AppState as RNAppState,
+  Linking,
+  Share,
+  Modal,
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as Haptics from 'expo-haptics';
@@ -60,6 +64,27 @@ import { supabase } from './src/utils/supabase';
 import { AuthModal } from './src/components/AuthModal';
 import { getNextSet, getExecutionScore, getExecutionScoreBreakdown, getCoachingInsight, ExecutionPayload, ProgressionMode } from './src/utils/coach';
 import { suggestNextWorkout, orderRoutinesForSplit } from './src/utils/routineCoach';
+import { getWeekdayKey, normalizeWeeklySchedule, removeRoutineFromWeeklySchedule } from './src/utils/weeklySchedule';
+import {
+  DEFAULT_WORKOUT_REMINDERS,
+  CustomReminder,
+  formatReminderTime12h,
+  requestWorkoutReminderPermission,
+  syncWorkoutReminders,
+  syncCustomReminders,
+  scheduleRestTimerAlert,
+  cancelRestTimerAlert,
+} from './src/utils/workoutReminders';
+import { ParsedVoiceIntent } from './src/utils/voiceCommands';
+import VoiceAssistantOverlay, { VoiceExecutionResult } from './src/components/ui/VoiceAssistantOverlay';
+import {
+  addMealEntryRecord,
+  deleteMealEntryRecord,
+  loadMealEntriesForDate,
+} from './src/utils/mealEntriesStorage';
+import { loadCustomFoods } from './src/utils/customFoodsStorage';
+import { serializeAppBackup, parseAndValidateBackup } from './src/utils/backupExport';
+import { FoodItem, addNutritionTotals } from './src/utils/nutritionCalculator';
 import { generateWeeklyCoachReport } from './src/utils/weeklyReport';
 import SuggestedWorkoutCard from './src/components/ui/SuggestedWorkoutCard';
 import WeeklyCoachReportCard from './src/components/ui/WeeklyCoachReportCard';
@@ -68,10 +93,15 @@ import {
   invalidateUserCache,
   syncRoutine,
   syncDeleteRoutine,
+  syncWeeklySchedule,
+  syncCustomRemindersCloud,
   syncWeightLog,
   syncDeleteWeightLog,
   syncUserGoals,
+  syncNutritionLog,
   syncDeleteSession,
+  flushPendingSyncQueue,
+  getPendingSyncCount,
   verifySupabaseConnection,
   fireAndForget,
 } from './src/utils/backgroundSync';
@@ -88,6 +118,7 @@ import AppleButton from './src/components/ui/AppleButton';
 import StatusChip from './src/components/ui/StatusChip';
 import RoutineCard from './src/components/RoutineCard';
 import NewRoutineCard from './src/components/ui/NewRoutineCard';
+import FirstRunTutorial from './src/components/ui/FirstRunTutorial';
 
 import QuickInputModal from './src/components/ui/QuickInputModal';
 import { 
@@ -213,6 +244,8 @@ const INITIAL_STATE: AppState = {
   currentDay: { id: generateUUID(), name: '', date: Date.now(), exercises: [], startTime: null },
   history: [],
   routines: [],
+  workoutReminders: DEFAULT_WORKOUT_REMINDERS,
+  customReminders: [],
   customExercises: [],
   personalBests: {},
   userGoals: undefined,
@@ -220,6 +253,8 @@ const INITIAL_STATE: AppState = {
   weightLogs: {},
   syncing: false
 };
+
+const FIRST_RUN_TUTORIAL_KEY = '@execution:first_run_tutorial_v1';
 
 // ── CONFETTI ANIMATION ──────────────────────────────────────────────────────
 // Lightweight pure-JS confetti. No external package. No Supabase calls.
@@ -578,7 +613,7 @@ const SummaryHeader = ({
     <View style={styles.summaryRow}>
       <MetricItem label="Duration" value={elapsed} />
       <MetricItem label="Volume" value={`${Math.round(totalVolume)} kg`} />
-      <MetricItem label="Sets" value={setsCompleted} />
+      <MetricItem label="Sets Done" value={setsCompleted} />
     </View>
   );
 };
@@ -610,6 +645,8 @@ function ExecutionApp() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [isSoftHydrated, setIsSoftHydrated] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [showFirstRunTutorial, setShowFirstRunTutorial] = useState(false);
+  const tutorialCheckStartedRef = useRef(false);
 
   // Home states
   const [setupName, setSetupName] = useState('');
@@ -681,6 +718,12 @@ function ExecutionApp() {
   const [historyModalVisible, setHistoryModalVisible] = useState(false);
 
   const [notesModal, setNotesModal] = useState<{ visible: boolean; id: string; notes: string }>({ visible: false, id: '', notes: '' });
+  const [voiceVisible, setVoiceVisible] = useState(false);
+  const [voiceCustomFoods, setVoiceCustomFoods] = useState<FoodItem[]>([]);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [restoreModalVisible, setRestoreModalVisible] = useState(false);
+  const [restoreJsonText, setRestoreJsonText] = useState('');
+  const [restoreError, setRestoreError] = useState('');
   const navHeight = useBottomNavHeight();
   
   // SHARED VALUES FOR THREAD-SAFE INTERACTIONS
@@ -706,20 +749,31 @@ function ExecutionApp() {
           const backfilledPBs = recalculatePBsFromHistory(saved.history || []);
           setState({ ...saved, personalBests: backfilledPBs });
           if (saved.userGoals) lastGoodGoalsRef.current = sanitizeGoals(saved.userGoals);
+          const hasExistingUsage = !!saved.userGoals || (saved.history?.length || 0) > 0 || (saved.routines?.length || 0) > 0;
+          if (hasExistingUsage && !(await AsyncStorage.getItem(FIRST_RUN_TUTORIAL_KEY))) {
+            await AsyncStorage.setItem(FIRST_RUN_TUTORIAL_KEY, 'seen');
+          }
         }
 
         await Promise.race([
           (async () => {
              const { data: userAuth } = await supabase.auth.getUser();
              if (isMounted && userAuth.user) {
+                  if (!saved && !(await AsyncStorage.getItem(FIRST_RUN_TUTORIAL_KEY))) {
+                    await AsyncStorage.setItem(FIRST_RUN_TUTORIAL_KEY, 'seen');
+                  }
                   setSignedInEmail(userAuth.user.email ?? null);
                   setCloudSyncStatus('saved');
                   setLastSyncedAt(Date.now());
+                  await flushPendingSyncQueue().catch(() => {});
+                  setPendingSyncCount(await getPendingSyncCount());
                   await Promise.all([
                     fetchGoals(), 
                     fetchWeightLogs(),
                     fetchHistory(),
                     fetchRoutines(),
+                    fetchWeeklySchedule(),
+                    fetchCustomReminders(),
                     fetchNutritionLogs()
                   ]);
                  setView('HOME');
@@ -749,12 +803,79 @@ function ExecutionApp() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!isHydrated || view !== 'HOME' || !state.userGoals || tutorialCheckStartedRef.current) return;
+    tutorialCheckStartedRef.current = true;
+    AsyncStorage.getItem(FIRST_RUN_TUTORIAL_KEY)
+      .then((seen) => {
+        if (!seen) setShowFirstRunTutorial(true);
+      })
+      .catch((error) => console.warn('[Tutorial] Could not read first-run status:', error));
+  }, [isHydrated, view, state.userGoals]);
+
+  const finishFirstRunTutorial = useCallback(() => {
+    setShowFirstRunTutorial(false);
+    AsyncStorage.setItem(FIRST_RUN_TUTORIAL_KEY, 'seen').catch((error) =>
+      console.warn('[Tutorial] Could not save first-run status:', error)
+    );
+  }, []);
+
   // Elite Hardening: Global Persistence Effect
   useEffect(() => {
     if (isHydrated) {
       saveAppState(state);
     }
   }, [state, isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    syncWorkoutReminders(state.workoutReminders, state.weeklySchedule, state.routines)
+      .catch((error) => console.warn('[Reminders] Could not sync workout reminders:', error));
+  }, [isHydrated, state.workoutReminders, state.weeklySchedule, state.routines]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    syncCustomReminders(state.customReminders)
+      .catch((error) => console.warn('[Reminders] Could not sync custom reminders:', error));
+    syncCustomRemindersCloud(state.customReminders || []);
+  }, [isHydrated, state.customReminders]);
+
+  useEffect(() => {
+    const sub = RNAppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        flushPendingSyncQueue()
+          .then(async (res) => {
+            setPendingSyncCount(res.remaining);
+          })
+          .catch(() => {});
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    const handleIncomingUrl = (url?: string | null) => {
+      if (!url) return;
+      const lower = url.toLowerCase();
+      if (lower.includes('voice')) {
+        setVoiceVisible(true);
+      } else if (lower.includes('nutrition')) {
+        setView('HOME');
+        setCurrentTab('NUTRITION');
+      } else if (lower.includes('plan')) {
+        setView('HOME');
+        setCurrentTab('PLAN');
+      }
+    };
+    Linking.getInitialURL().then(handleIncomingUrl).catch(() => {});
+    const sub = Linking.addEventListener('url', (ev) => handleIncomingUrl(ev.url));
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!voiceVisible) return;
+    loadCustomFoods().then(setVoiceCustomFoods).catch(() => {});
+  }, [voiceVisible]);
 
 
   const fetchGoals = async () => {
@@ -944,6 +1065,68 @@ function ExecutionApp() {
         });
     } catch (e) {
         console.warn('[Sync] Routine fetch failed:', e);
+    }
+  };
+
+  const fetchCustomReminders = async () => {
+    try {
+      const uid = await getCachedUserId();
+      if (!uid) return;
+      const { data, error } = await supabase
+        .from('custom_reminders')
+        .select('reminders')
+        .eq('user_id', uid)
+        .maybeSingle();
+
+      if (error) {
+        if (error.code === 'PGRST205' || error.code === '42P01') return;
+        throw error;
+      }
+      if (!data?.reminders || !Array.isArray(data.reminders)) return;
+      setState((prev) => {
+        const local = prev.customReminders || [];
+        if (local.length > 0) return prev;
+        return { ...prev, customReminders: data.reminders as CustomReminder[] };
+      });
+    } catch (e) {
+      console.warn('[Sync] Custom reminders fetch failed:', e);
+    }
+  };
+
+  const fetchWeeklySchedule = async () => {
+    try {
+      const uid = await getCachedUserId();
+      if (!uid) return;
+      const { data, error } = await supabase
+        .from('weekly_schedules')
+        .select('schedule')
+        .eq('user_id', uid)
+        .maybeSingle();
+
+      if (error) {
+        if (error.code === 'PGRST205' || error.code === '42P01') {
+          console.warn('[Sync] Apply the weekly training schedule migration to enable schedule cloud sync.');
+          return;
+        }
+        throw error;
+      }
+      if (!data?.schedule) {
+        const localSchedule = stateRef.current.weeklySchedule;
+        if (localSchedule) syncWeeklySchedule(normalizeWeeklySchedule(localSchedule));
+        return;
+      }
+
+      const cloudSchedule = normalizeWeeklySchedule(data.schedule);
+      const localSchedule = stateRef.current.weeklySchedule;
+      if (localSchedule) {
+        syncWeeklySchedule(normalizeWeeklySchedule(localSchedule));
+        return;
+      }
+      setState((prev) => prev.weeklySchedule
+        ? prev
+        : { ...prev, weeklySchedule: cloudSchedule });
+    } catch (e) {
+      console.warn('[Sync] Weekly schedule fetch failed:', e);
     }
   };
 
@@ -1168,9 +1351,12 @@ function ExecutionApp() {
       }
     }));
 
-    // Trigger rest timer outside the state updater
+    // Trigger rest timer outside the state updater (plus background phone notification)
     if (!wasCompleted && currentEx) {
-      setRestTimer({ active: true, seconds: currentEx.restTime || 60, exerciseName: currentEx.name || '' });
+      const secs = currentEx.restTime || 60;
+      const exName = currentEx.name || '';
+      setRestTimer({ active: true, seconds: secs, exerciseName: exName });
+      scheduleRestTimerAlert(secs, exName);
     }
   }, []);
 
@@ -1248,7 +1434,10 @@ function ExecutionApp() {
     }));
   }, []);
 
-  const handleDismissTimer = useCallback(() => setRestTimer(t => ({ ...t, active: false })), []);
+  const handleDismissTimer = useCallback(() => {
+    setRestTimer(t => ({ ...t, active: false }));
+    cancelRestTimerAlert();
+  }, []);
 
   const startRoutine = (r: Routine) => {
     setState(p => ({
@@ -1444,11 +1633,13 @@ function ExecutionApp() {
         {/* ── SUGGESTED NEXT WORKOUT COACH CARD ──────────────────── */}
         {!activeWorkoutExists && (() => {
           const todayKey = getLocalISODate();
-          const isRestToday = Boolean(state.restDays?.[todayKey]);
+          const todayWeekday = getWeekdayKey(new Date());
+          const isRestToday = Boolean(state.restDays?.[todayKey]) || state.weeklySchedule?.[todayWeekday]?.type === 'rest';
           const nextSuggestion = suggestNextWorkout({
             routines: state.routines,
             history: state.history,
             restDays: state.restDays,
+            weeklySchedule: state.weeklySchedule,
           });
           return (
             <SuggestedWorkoutCard
@@ -1547,32 +1738,22 @@ function ExecutionApp() {
         })()}
 
         {/* ── QUICK ACTIONS GRID ─────────────────────────────────── */}
-        <View style={hStyles.quickGrid}>
+        {!activeWorkoutExists && <View style={hStyles.quickGrid}>
           <TouchableOpacity
-            style={hStyles.quickCard}
-            onPress={() => setView(activeWorkoutExists ? 'ACTIVE' : 'START_WORKOUT')}
+            style={[hStyles.quickCard, hStyles.quickCardFull]}
+            onPress={() => setView('START_WORKOUT')}
             activeOpacity={0.8}
           >
             <View style={[hStyles.quickIcon, { backgroundColor: 'rgba(0,122,255,0.10)' }]}>
               <Dumbbell size={20} color={Colors.primary} />
             </View>
-            <AppleText style={hStyles.quickTitle}>{activeWorkoutExists ? 'Resume Workout' : 'Start Workout'}</AppleText>
-            <AppleText style={hStyles.quickSub}>Continue where you left off</AppleText>
+            <AppleText style={hStyles.quickTitle}>Start Workout</AppleText>
+            <AppleText style={hStyles.quickSub}>Choose a routine or begin an empty session</AppleText>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={hStyles.quickCard}
-            onPress={() => setView('ROUTINE_BUILDER')}
-            activeOpacity={0.8}
-          >
-            <View style={[hStyles.quickIcon, { backgroundColor: 'rgba(0,122,255,0.10)' }]}>
-              <LayoutGrid size={20} color={Colors.primary} />
-            </View>
-            <AppleText style={hStyles.quickTitle}>View Routines</AppleText>
-            <AppleText style={hStyles.quickSub}>Manage your routines</AppleText>
-          </TouchableOpacity>
-        </View>
+        </View>}
 
         {/* ── MY ROUTINES ────────────────────────────────────────── */}
+        {state.routines.length > 0 && <>
         <View style={hStyles.sectionRow}>
           <AppleText style={hStyles.sectionTitle}>My Routines</AppleText>
           <TouchableOpacity 
@@ -1583,16 +1764,7 @@ function ExecutionApp() {
           </TouchableOpacity>
         </View>
         <View style={hStyles.routineGrid}>
-          {state.routines.length === 0 ? (
-            <View style={{ flex: 1, padding: 24, alignItems: 'center', backgroundColor: '#FFF', borderRadius: 20, ...Shadows.sm }}>
-               <LayoutGrid size={32} color={Colors.border} />
-               <AppleText style={{ marginTop: 12, color: Colors.textSecondary, textAlign: 'center', fontSize: 13 }}>No routines yet.</AppleText>
-               <TouchableOpacity onPress={() => setView('ROUTINE_BUILDER')} style={{ marginTop: 10 }}>
-                  <AppleText color={Colors.primary} style={{ fontWeight: '600', fontSize: 14 }}>+ Create Routine</AppleText>
-               </TouchableOpacity>
-            </View>
-          ) : (
-            state.routines.map(r => (
+          {state.routines.map(r => (
               <RoutineCard
                 key={r.id}
                 name={r.name}
@@ -1600,15 +1772,21 @@ function ExecutionApp() {
                 onPress={() => startRoutine(r)}
                 onDelete={() => confirmAction('Delete Routine', 'Remove this routine?', () => {
                   // INSTANT UI remove
-                  setState(p => ({ ...p, routines: p.routines.filter(x => x.id !== r.id) }));
+                  const nextSchedule = removeRoutineFromWeeklySchedule(stateRef.current.weeklySchedule, r.id);
+                  setState(p => ({
+                    ...p,
+                    routines: p.routines.filter(x => x.id !== r.id),
+                    ...(nextSchedule ? { weeklySchedule: nextSchedule } : {}),
+                  }));
+                  if (nextSchedule) syncWeeklySchedule(nextSchedule);
                   // Background delete
                   syncDeleteRoutine(r.id);
                 }, 'Delete')}
               />
-            ))
-          )}
-          {state.routines.length > 0 && <NewRoutineCard onPress={() => setView('ROUTINE_BUILDER')} />}
+            ))}
+          <NewRoutineCard onPress={() => setView('ROUTINE_BUILDER')} />
         </View>
+        </>}
 
         {/* ── RECENT HISTORY ─────────────────────────────────────── */}
         {recentHistory.length > 0 && (
@@ -1691,14 +1869,27 @@ function ExecutionApp() {
               weightLogs: state.weightLogs || [],
               restDays: state.restDays,
               routines: state.routines,
+              weeklySchedule: state.weeklySchedule,
               userGoals: state.userGoals,
             })}
           />
 
           {state.history.length === 0 ? (
-            <View style={{ alignItems: 'center', paddingTop: 60 }}>
-              <Dumbbell size={40} color={Colors.border} />
-              <AppleText style={{ marginTop: 16, color: Colors.textSecondary }}>No sessions recorded yet</AppleText>
+            <View style={hStyles.historyEmpty}>
+              <View style={hStyles.historyEmptyIcon}>
+                <Dumbbell size={19} color={Colors.primary} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <AppleText style={hStyles.historyName}>No sessions yet</AppleText>
+                <AppleText style={hStyles.historySub}>Save a workout to start tracking progress.</AppleText>
+              </View>
+              <TouchableOpacity
+                onPress={() => setView('START_WORKOUT')}
+                style={hStyles.historyEmptyAction}
+                activeOpacity={0.75}
+              >
+                <AppleText style={hStyles.historyEmptyActionText}>Start</AppleText>
+              </TouchableOpacity>
             </View>
           ) : (
             <View style={hStyles.historyList}>
@@ -2235,6 +2426,7 @@ function ExecutionApp() {
                   {lastSyncedAt
                     ? `Last synced at ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${state.history.length} sessions · ${state.routines.length} routines`
                     : `${state.history.length} workouts · ${state.routines.length} routines stored locally`}
+                  {pendingSyncCount > 0 ? ` · ${pendingSyncCount} offline change${pendingSyncCount === 1 ? '' : 's'} queued` : ''}
                 </AppleText>
 
                 {!signedInEmail ? (
@@ -2249,11 +2441,15 @@ function ExecutionApp() {
                     setSyncVerifyResult(null);
                     const res = await verifySupabaseConnection();
                     if (res.ok && res.signedIn) {
+                      const flushRes = await flushPendingSyncQueue().catch(() => ({ flushed: 0, remaining: 0 }));
+                      setPendingSyncCount(flushRes.remaining);
                       await Promise.all([
                         fetchGoals(),
                         fetchWeightLogs(),
                         fetchHistory(),
                         fetchRoutines(),
+                        fetchWeeklySchedule(),
+                        fetchCustomReminders(),
                         fetchNutritionLogs(),
                       ]);
                       setLastSyncedAt(Date.now());
@@ -2265,6 +2461,7 @@ function ExecutionApp() {
                       setSyncToast({ type: 'ok', text: 'Cloud backup verified' });
                       setTimeout(() => setSyncToast(null), 2000);
                     } else {
+                      setPendingSyncCount(await getPendingSyncCount());
                       setSyncVerifyResult({ ok: false, msg: res.message });
                     }
                     setIsVerifyingSync(false);
@@ -2290,6 +2487,59 @@ function ExecutionApp() {
                     </AppleText>
                   </View>
                 ) : null}
+            </AppleCard>
+
+            <AppleCard style={{ marginTop: 12 }}>
+              <AppleText style={{ fontSize: 15, fontWeight: '700', color: Colors.textPrimary, marginBottom: 4 }}>
+                Data Export & Restore (JSON)
+              </AppleText>
+              <AppleText variant="caption" style={{ marginBottom: 12, opacity: 0.75 }}>
+                Download or share a complete local copy of your workouts, routines, goals, weight history, and custom reminders.
+              </AppleText>
+              <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+                <AppleButton
+                  title="Export JSON Backup"
+                  variant="secondary"
+                  style={{ flex: 1, minWidth: 140 }}
+                  onPress={async () => {
+                    try {
+                      const foods = await loadCustomFoods().catch(() => []);
+                      const jsonStr = serializeAppBackup({ state, customFoods: foods });
+                      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+                        const blob = new Blob([jsonStr], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `execution-backup-${getLocalISODate()}.json`;
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        URL.revokeObjectURL(url);
+                      } else {
+                        await Share.share({
+                          message: jsonStr,
+                          title: `Execution Backup (${getLocalISODate()})`,
+                        });
+                      }
+                      setSyncToast({ type: 'ok', text: 'Backup exported' });
+                      setTimeout(() => setSyncToast(null), 2000);
+                    } catch {
+                      setSyncToast({ type: 'error', text: 'Could not export backup' });
+                      setTimeout(() => setSyncToast(null), 2500);
+                    }
+                  }}
+                />
+                <AppleButton
+                  title="Restore from JSON"
+                  variant="secondary"
+                  style={{ flex: 1, minWidth: 140 }}
+                  onPress={() => {
+                    setRestoreJsonText('');
+                    setRestoreError('');
+                    setRestoreModalVisible(true);
+                  }}
+                />
+              </View>
             </AppleCard>
         </View>
 
@@ -2548,6 +2798,319 @@ function ExecutionApp() {
     }]
   }));
 
+  const handleAddCustomReminder = async (
+    input: Omit<CustomReminder, 'id' | 'createdAt'>
+  ): Promise<boolean> => {
+    const newItem: CustomReminder = {
+      ...input,
+      id: generateUUID(),
+      createdAt: Date.now(),
+    };
+    const permitted = input.enabled ? await requestWorkoutReminderPermission() : true;
+    setState((prev) => ({
+      ...prev,
+      customReminders: [newItem, ...(prev.customReminders || [])],
+    }));
+    return permitted;
+  };
+
+  const handleToggleCustomReminder = async (id: string, enabled: boolean): Promise<boolean> => {
+    const permitted = enabled ? await requestWorkoutReminderPermission() : true;
+    setState((prev) => ({
+      ...prev,
+      customReminders: (prev.customReminders || []).map((r) =>
+        r.id === id ? { ...r, enabled } : r
+      ),
+    }));
+    return permitted;
+  };
+
+  const handleDeleteCustomReminder = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      customReminders: (prev.customReminders || []).filter((r) => r.id !== id),
+    }));
+  };
+
+  const handleExecuteVoiceIntent = async (
+    intent: ParsedVoiceIntent
+  ): Promise<VoiceExecutionResult> => {
+    const today = getLocalISODate();
+
+    switch (intent.kind) {
+      case 'add_reminder': {
+        const createdId = generateUUID();
+        const item: CustomReminder = {
+          ...intent.reminder,
+          id: createdId,
+          createdAt: Date.now(),
+        };
+        const permitted = await requestWorkoutReminderPermission();
+        setState((prev) => ({
+          ...prev,
+          customReminders: [item, ...(prev.customReminders || [])],
+        }));
+        const timeStr = formatReminderTime12h(item.hour, item.minute);
+        const permNote =
+          Platform.OS !== 'web' && !permitted
+            ? ' (allow notification permission in device settings so it rings on time)'
+            : '';
+        return {
+          ok: true,
+          message: `Reminder set: "${item.title}" (${item.repeatType} at ${timeStr})${permNote}.`,
+          undoLabel: 'Undo',
+          onUndo: () => handleDeleteCustomReminder(createdId),
+        };
+      }
+
+      case 'log_food': {
+        const totalMacros = intent.directMacros
+          ? {
+              calories: intent.directMacros.calories,
+              protein: intent.directMacros.protein,
+              carbs: intent.directMacros.carbs || 0,
+              fat: intent.directMacros.fat || 0,
+            }
+          : intent.items.reduce(
+              (acc, i) => addNutritionTotals(acc, i.totals),
+              { calories: 0, protein: 0, carbs: 0, fat: 0 }
+            );
+
+        const itemsSummary = intent.directMacros
+          ? intent.directMacros.label
+          : intent.items
+              .map((i) => `${i.quantity}${i.unit === 'g' || i.unit === 'ml' ? i.unit : ` ${i.unit}`} ${i.food.name}`)
+              .join(', ');
+
+        const prevDay = stateRef.current.nutritionLogs?.[today] || {
+          protein: 0,
+          calories: 0,
+          carbs: 0,
+          fat: 0,
+          whey_taken: false,
+          eggs_count: 0,
+        };
+        const eggsDelta = intent.items.reduce(
+          (acc, i) => (i.food.name.toLowerCase().includes('egg') && !i.food.name.toLowerCase().includes('white') ? acc + i.quantity : acc),
+          0
+        );
+        const nextDay = {
+          ...prevDay,
+          protein: Math.round(((prevDay.protein || 0) + totalMacros.protein) * 10) / 10,
+          calories: Math.round((prevDay.calories || 0) + totalMacros.calories),
+          carbs: Math.round(((prevDay.carbs || 0) + totalMacros.carbs) * 10) / 10,
+          fat: Math.round(((prevDay.fat || 0) + totalMacros.fat) * 10) / 10,
+          eggs_count: Math.round((prevDay.eggs_count || 0) + eggsDelta),
+          whey_taken:
+            prevDay.whey_taken || itemsSummary.toLowerCase().includes('whey'),
+        };
+
+        const { entry } = await addMealEntryRecord(today, totalMacros, itemsSummary, Math.round(eggsDelta));
+        setState((prev) => ({
+          ...prev,
+          nutritionLogs: { ...(prev.nutritionLogs || {}), [today]: nextDay },
+        }));
+        syncNutritionLog(today, nextDay);
+
+        return {
+          ok: true,
+          message: `Logged ${itemsSummary} (+${Math.round(totalMacros.calories)} kcal, +${Math.round(totalMacros.protein)}g protein).`,
+          undoLabel: 'Undo',
+          onUndo: async () => {
+            const list = await loadMealEntriesForDate(today);
+            await deleteMealEntryRecord(today, entry.id, list);
+            setState((prev) => ({
+              ...prev,
+              nutritionLogs: { ...(prev.nutritionLogs || {}), [today]: prevDay },
+            }));
+            syncNutritionLog(today, prevDay);
+          },
+        };
+      }
+
+      case 'log_set': {
+        const exercises = stateRef.current.currentDay?.exercises || [];
+        if (exercises.length === 0) {
+          return { ok: false, message: 'Start a workout first so I can log your set.' };
+        }
+        const hint = (intent.exerciseHint || '').toLowerCase();
+        const targetEx =
+          (hint ? exercises.find((e) => e.name.toLowerCase().includes(hint)) : undefined) ||
+          exercises.find((e) => e.sets.some((s) => !s.completed)) ||
+          exercises[0];
+        const targetSet = targetEx.sets.find((s) => !s.completed) || targetEx.sets[targetEx.sets.length - 1];
+        if (!targetSet) {
+          return { ok: false, message: `No sets available on ${targetEx.name}.` };
+        }
+        const prevSnapshot = { ...targetSet };
+        const patch: Partial<WorkoutSet> = {
+          ...(typeof intent.weight === 'number' ? { weight: intent.weight } : {}),
+          ...(typeof intent.reps === 'number' ? { reps: intent.reps } : {}),
+        };
+        updateSet(targetEx.id, targetSet.id, patch);
+        if (intent.complete && !targetSet.completed) {
+          completeSet(targetEx.id, targetSet.id);
+        }
+        return {
+          ok: true,
+          message: `${targetEx.name}: logged ${patch.weight ?? targetSet.weight}kg × ${patch.reps ?? targetSet.reps} reps.`,
+          undoLabel: 'Undo',
+          onUndo: () => updateSet(targetEx.id, targetSet.id, prevSnapshot),
+        };
+      }
+
+      case 'complete_set': {
+        const exercises = stateRef.current.currentDay?.exercises || [];
+        if (exercises.length === 0) {
+          return { ok: false, message: 'No active workout open right now.' };
+        }
+        const targetEx = exercises.find((e) => e.sets.some((s) => !s.completed));
+        const nextSet = targetEx?.sets.find((s) => !s.completed);
+        if (!targetEx || !nextSet) {
+          return { ok: false, message: 'All current sets are already marked complete.' };
+        }
+        completeSet(targetEx.id, nextSet.id);
+        return {
+          ok: true,
+          message: `Completed set on ${targetEx.name}. Rest timer started.`,
+          undoLabel: 'Undo',
+          onUndo: () => completeSet(targetEx.id, nextSet.id),
+        };
+      }
+
+      case 'set_rir': {
+        const exercises = stateRef.current.currentDay?.exercises || [];
+        const withCompleted = [...exercises]
+          .reverse()
+          .find((e) => e.sets.some((s) => s.completed && s.type !== 'W'));
+        const lastCompleted = withCompleted
+          ? [...withCompleted.sets].reverse().find((s) => s.completed && s.type !== 'W')
+          : undefined;
+        if (!withCompleted || !lastCompleted) {
+          return { ok: false, message: 'Complete a working set first before logging RIR.' };
+        }
+        const prevRir = lastCompleted.rir;
+        updateSet(withCompleted.id, lastCompleted.id, {
+          rir: intent.rir,
+          rpe: 10 - intent.rir,
+        });
+        return {
+          ok: true,
+          message: `Set RIR ${intent.rir === 4 ? '4+' : intent.rir} on ${withCompleted.name}.`,
+          undoLabel: 'Undo',
+          onUndo: () => updateSet(withCompleted.id, lastCompleted.id, { rir: prevRir }),
+        };
+      }
+
+      case 'rest_timer': {
+        if (!restTimer.active) {
+          return { ok: false, message: 'Rest timer is not currently running.' };
+        }
+        if (intent.action === 'skip') {
+          handleDismissTimer();
+          return { ok: true, message: 'Rest timer skipped.' };
+        }
+        if (intent.action === 'add_time') {
+          const added = intent.seconds || 15;
+          setRestTimer((t) => {
+            const nextSecs = t.seconds + added;
+            scheduleRestTimerAlert(nextSecs, t.exerciseName);
+            return { ...t, seconds: nextSecs };
+          });
+          return { ok: true, message: `Added ${added}s to rest timer.` };
+        }
+        handleDismissTimer();
+        return { ok: true, message: 'Rest timer stopped.' };
+      }
+
+      case 'log_weight': {
+        logWeight(intent.weightKg);
+        return {
+          ok: true,
+          message: `Logged today's bodyweight as ${intent.weightKg} kg.`,
+        };
+      }
+
+      case 'mark_rest_day': {
+        const prevFlag = Boolean(stateRef.current.restDays?.[today]);
+        setState((prev) => ({
+          ...prev,
+          restDays: { ...(prev.restDays || {}), [today]: true },
+        }));
+        return {
+          ok: true,
+          message: 'Marked today as a planned Rest & Recovery Day.',
+          undoLabel: 'Undo',
+          onUndo: () =>
+            setState((prev) => ({
+              ...prev,
+              restDays: { ...(prev.restDays || {}), [today]: prevFlag },
+            })),
+        };
+      }
+
+      case 'ask_next_workout': {
+        const sug = suggestNextWorkout({
+          routines: stateRef.current.routines,
+          history: stateRef.current.history,
+          restDays: stateRef.current.restDays,
+          weeklySchedule: stateRef.current.weeklySchedule,
+        });
+        return {
+          ok: true,
+          message: `${sug.headline}: ${sug.reasonSummary}`,
+        };
+      }
+
+      case 'start_workout': {
+        const routines = stateRef.current.routines || [];
+        let chosen: Routine | undefined;
+        if (intent.routineHint) {
+          const h = intent.routineHint.toLowerCase();
+          chosen = routines.find((r) => r.name.toLowerCase().includes(h));
+        }
+        if (!chosen) {
+          const sug = suggestNextWorkout({
+            routines,
+            history: stateRef.current.history,
+            restDays: stateRef.current.restDays,
+            weeklySchedule: stateRef.current.weeklySchedule,
+          });
+          chosen = sug.recommendedRoutine || routines[0];
+        }
+        if (!chosen) {
+          return {
+            ok: false,
+            message: 'No saved routines yet. Create a routine first in Plan.',
+          };
+        }
+        setVoiceVisible(false);
+        setPendingStart({ name: chosen.name, routine: chosen });
+        setShowFatigueModal(true);
+        return {
+          ok: true,
+          message: `Ready to start ${chosen.name} — complete the quick check-in.`,
+        };
+      }
+
+      case 'navigate': {
+        setVoiceVisible(false);
+        if (intent.screen === 'CHARTS') setView('PROGRESS_CHART');
+        else if (intent.screen === 'SETTINGS') setView('SETTINGS');
+        else if (intent.screen === 'WEIGHT_LOG') setView('WEIGHT_LOG');
+        else {
+          setView('HOME');
+          setCurrentTab(intent.screen);
+        }
+        return { ok: true, message: intent.summary };
+      }
+
+      case 'unknown':
+      default:
+        return { ok: false, message: intent.summary };
+    }
+  };
+
   if (loading) return null;
 
   const status = getGoalsStatus(state.userGoals, isLoadingGoals, goalsError);
@@ -2580,6 +3143,33 @@ function ExecutionApp() {
                weightLogs={state.weightLogs}
                routines={state.routines}
                historyCount={state.history.length}
+               onCreateRoutine={() => {
+                 setEditingRoutineId(null);
+                 setRoutineName('');
+                 setEditingRoutineExercises([]);
+                 setView('ROUTINE_BUILDER');
+               }}
+               onManageRoutines={() => setView('ROUTINES_LIST')}
+               onSetupProfile={() => setView('SETTINGS')}
+              weeklySchedule={state.weeklySchedule}
+              onUpdateWeeklySchedule={(weeklySchedule) => {
+                const normalized = normalizeWeeklySchedule(weeklySchedule);
+                setState((prev) => ({ ...prev, weeklySchedule: normalized }));
+                syncWeeklySchedule(normalized);
+              }}
+              workoutReminders={state.workoutReminders}
+              onUpdateWorkoutReminders={async (workoutReminders) => {
+                if (workoutReminders.enabled) {
+                  const permitted = await requestWorkoutReminderPermission();
+                  if (!permitted) return false;
+                }
+                setState((prev) => ({ ...prev, workoutReminders }));
+                return true;
+              }}
+              customReminders={state.customReminders || []}
+              onAddCustomReminder={handleAddCustomReminder}
+              onToggleCustomReminder={handleToggleCustomReminder}
+              onDeleteCustomReminder={handleDeleteCustomReminder}
              />
           )}
 
@@ -2673,7 +3263,13 @@ function ExecutionApp() {
                 setView('ROUTINE_BUILDER');
               }}
               onDelete={(id) => {
-                setState(p => ({ ...p, routines: p.routines.filter(x => x.id !== id) }));
+                const nextSchedule = removeRoutineFromWeeklySchedule(stateRef.current.weeklySchedule, id);
+                setState(p => ({
+                  ...p,
+                  routines: p.routines.filter(x => x.id !== id),
+                  ...(nextSchedule ? { weeklySchedule: nextSchedule } : {}),
+                }));
+                if (nextSchedule) syncWeeklySchedule(nextSchedule);
                 syncDeleteRoutine(id);
               }}
               onReorder={(nextRoutines) => {
@@ -2839,10 +3435,92 @@ function ExecutionApp() {
         active={restTimer.active}
         totalSeconds={restTimer.seconds}
         exerciseName={restTimer.exerciseName}
-        onDismiss={() => setRestTimer(t => ({ ...t, active: false }))}
+        onDismiss={handleDismissTimer}
       />
       {/* CONFETTI */}
       <ConfettiAnimation active={showConfetti} />
+
+      <Modal
+        visible={restoreModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRestoreModalVisible(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+          <View style={{ width: '100%', maxWidth: 440, backgroundColor: '#FFF', borderRadius: 20, padding: 18 }}>
+            <AppleText style={{ fontSize: 18, fontWeight: '800', marginBottom: 6 }}>Restore from JSON Backup</AppleText>
+            <AppleText variant="caption" style={{ opacity: 0.75, marginBottom: 10 }}>
+              Paste the contents of a previously exported Execution `.json` backup below.
+            </AppleText>
+            <TextInput
+              style={{
+                backgroundColor: '#F2F2F7',
+                borderRadius: 12,
+                padding: 12,
+                height: 150,
+                textAlignVertical: 'top',
+                fontSize: 12,
+                color: Colors.textPrimary,
+              }}
+              multiline
+              placeholder='{"schemaVersion":1,"app":"Execution","state":{...}}'
+              placeholderTextColor="#AEAEB2"
+              value={restoreJsonText}
+              onChangeText={setRestoreJsonText}
+            />
+            {restoreError ? (
+              <AppleText style={{ color: '#D93025', fontSize: 12, fontWeight: '600', marginTop: 8 }}>
+                {restoreError}
+              </AppleText>
+            ) : null}
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <AppleButton
+                title="Cancel"
+                variant="secondary"
+                style={{ flex: 1 }}
+                onPress={() => setRestoreModalVisible(false)}
+              />
+              <AppleButton
+                title="Restore Data"
+                style={{ flex: 1 }}
+                onPress={async () => {
+                  const res = parseAndValidateBackup(restoreJsonText);
+                  if (!res.valid) {
+                    setRestoreError(res.error);
+                    return;
+                  }
+                  const restored = res.payload.state;
+                  setState((prev) => {
+                    const nextHistory = restored.history ?? prev.history;
+                    return {
+                      ...prev,
+                      ...restored,
+                      personalBests: recalculatePBsFromHistory(nextHistory),
+                    };
+                  });
+                  if (res.payload.customFoods && res.payload.customFoods.length > 0) {
+                    await AsyncStorage.setItem('@execution_custom_foods_v1', JSON.stringify(res.payload.customFoods)).catch(() => {});
+                  }
+                  setRestoreModalVisible(false);
+                  setSyncToast({ type: 'ok', text: 'Backup restored cleanly' });
+                  setTimeout(() => setSyncToast(null), 2200);
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {view !== 'ONBOARDING' && (
+        <VoiceAssistantOverlay
+          visible={voiceVisible}
+          onOpen={() => setVoiceVisible(true)}
+          onClose={() => setVoiceVisible(false)}
+          customFoods={voiceCustomFoods}
+          bottomOffset={view === 'HOME' ? navHeight + 16 : 24}
+          onExecuteIntent={handleExecuteVoiceIntent}
+        />
+      )}
 
       <QuickInputModal
         visible={goalsModalVisible}
@@ -2882,16 +3560,26 @@ function ExecutionApp() {
         onDelete={deleteWeightLog}
       />
 
+      <FirstRunTutorial
+        visible={showFirstRunTutorial && view === 'HOME'}
+        onFinish={finishFirstRunTutorial}
+        onOpenTab={setCurrentTab}
+      />
+
       <AuthModal
         visible={authModalVisible}
         onClose={() => setAuthModalVisible(false)}
         onAuthSuccess={async (email) => {
           setSignedInEmail(email);
+          const flushRes = await flushPendingSyncQueue().catch(() => ({ flushed: 0, remaining: 0 }));
+          setPendingSyncCount(flushRes.remaining);
           await Promise.all([
             fetchGoals(),
             fetchWeightLogs(),
             fetchHistory(),
             fetchRoutines(),
+            fetchWeeklySchedule(),
+            fetchCustomReminders(),
             fetchNutritionLogs(),
           ]);
           const check = await verifySupabaseConnection();
@@ -3294,6 +3982,7 @@ const hStyles = StyleSheet.create({
       default: { boxShadow: '0 2px 8px rgba(0,0,0,0.04)' },
     }),
   },
+  quickCardFull: { width: '100%' },
   quickIcon: {
     width: 40,
     height: 40,
@@ -3335,6 +4024,36 @@ const hStyles = StyleSheet.create({
       default: { boxShadow: '0 2px 8px rgba(0,0,0,0.04)' },
     }),
   },
+  historyEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    backgroundColor: '#FFF',
+    borderRadius: 16,
+    marginBottom: 24,
+    ...Platform.select({
+      ios: { shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+      android: { elevation: 2 },
+      default: { boxShadow: '0 2px 8px rgba(0,0,0,0.04)' },
+    }),
+  },
+  historyEmptyIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,122,255,0.10)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  historyEmptyAction: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0,122,255,0.09)',
+  },
+  historyEmptyActionText: { color: Colors.primary, fontSize: 12, fontWeight: '700' },
   historyRow: {
     flexDirection: 'row',
     alignItems: 'center',

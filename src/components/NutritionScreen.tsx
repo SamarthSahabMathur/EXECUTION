@@ -272,8 +272,6 @@ export const NutritionScreen = ({
         </View>
 
         {/* ── NUTRITION CALCULATOR (INDIAN FOOD DB + CUSTOM FOODS) ── */}
-        <NutritionCalculator onLogTotalToToday={addMealToToday} />
-
         {/* ── TODAY'S LOGGED MEALS ── */}
         {todayMeals.length > 0 ? (
           <View style={n.section}>
@@ -328,7 +326,11 @@ export const NutritionScreen = ({
             </TouchableOpacity>
           </View>
 
-          <View style={n.quickGrid}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={n.quickGrid}
+          >
             <QuickCard
               icon={<Egg size={18} color={Colors.primary} />}
               iconBg="rgba(0,122,255,0.08)"
@@ -422,8 +424,10 @@ export const NutritionScreen = ({
                 />
               </>
             )}
-          </View>
+          </ScrollView>
         </View>
+
+        <NutritionCalculator onLogTotalToToday={addMealToToday} />
 
         {/* ── 7-DAY TREND ── */}
         <View style={n.trendRow}>
@@ -501,8 +505,7 @@ const n = StyleSheet.create({ // @allow-raw-styles
 
   quickGrid: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
 
   trendRow: { flexDirection: 'row', gap: 12, marginHorizontal: 16, marginBottom: 20 },

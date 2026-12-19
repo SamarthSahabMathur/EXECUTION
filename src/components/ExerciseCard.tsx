@@ -41,6 +41,7 @@ import { MEDICAL_COACHING_DISCLAIMER, SAFETY_STOP_WARNING } from '../utils/safet
 import { Swipeable } from 'react-native-gesture-handler';
 import { useRenderTracker, useLayoutGuard, useFlashGuard, DEBUG_FLAGS } from '../utils/debug';
 import { getNextSet, HistoricSet, getOverloadRecommendation, MODE_REP_RANGES, RIR_GUIDE } from '../utils/coach';
+import { calculateBarbellPlates } from '../utils/plateCalculator';
 import { ExercisePBEntry, isSetPersonalBest } from '../utils/personalBests';
 import { Modal, ScrollView } from 'react-native';
 import { fmtRest } from '../utils/time';
@@ -417,6 +418,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = memo(({
               ? `${coachTarget.weight} kg × ${coachTarget.reps} reps`
               : `${coachTarget.reps} reps (Bodyweight)`}
           </AppleText>
+          {coachTarget.action !== 'pain_hold' && exerciseMeta.equipment === 'barbell' && coachTarget.weight > 0 ? (
+            <AppleText style={styles.plateHint}>
+              Plates: {calculateBarbellPlates(coachTarget.weight).label}
+            </AppleText>
+          ) : null}
           {coachTarget.note ? (
             <AppleText style={[styles.overloadTxt, coachTarget.action === 'pain_hold' && { color: Colors.error }]}>{coachTarget.note}</AppleText>
           ) : null}
@@ -989,6 +995,12 @@ const styles = StyleSheet.create({ // @allow-raw-styles
     fontSize: 15,
     fontWeight: '700',
     color: '#000',
+  },
+  plateHint: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#3C3C43',
+    marginTop: 2,
   },
   coachDetail: {
     fontSize: 11,

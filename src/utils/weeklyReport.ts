@@ -1,4 +1,5 @@
 import { Routine, WorkoutDay } from './storage';
+import type { WeeklySchedule } from './weeklySchedule';
 import { getLocalDate } from './time';
 import {
   computeExerciseSessionMetrics,
@@ -90,6 +91,7 @@ export const generateWeeklyCoachReport = (params: {
   weightLogs?: { date: string; weight: number }[] | Record<string, number>;
   restDays?: string[] | Record<string, boolean>;
   routines?: Routine[];
+  weeklySchedule?: WeeklySchedule;
   userGoals?: any;
   now?: number;
 }): WeeklyCoachReport => {
@@ -367,6 +369,7 @@ export const generateWeeklyCoachReport = (params: {
     routines: params.routines || [],
     history: allHistory,
     restDays: params.restDays,
+    weeklySchedule: params.weeklySchedule,
     now,
   });
 

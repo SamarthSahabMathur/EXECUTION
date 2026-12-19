@@ -4,13 +4,22 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
+  Modal,
+  Switch,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppleText from './ui/AppleText';
 import { Colors, Spacing, Radius, Shadows } from '../theme';
 import { useBottomNavHeight } from './ui/BottomNav';
 import { UserGoals, getWeightAnalysis } from '../utils/nutrition';
+import { MODE_REP_RANGES, type ProgressionMode } from '../utils/coach';
+import { EQUIPMENT_INCREMENTS } from '../utils/exerciseDb';
 import { Routine } from '../utils/storage';
+import type { WeeklySchedule, WeeklyScheduleSlot, WeekdayKey } from '../utils/weeklySchedule';
+import { normalizeWeeklySchedule, WEEKDAYS, getWeekdayKey } from '../utils/weeklySchedule';
+import { DEFAULT_WORKOUT_REMINDERS, type CustomReminder, type WorkoutReminderPreferences } from '../utils/workoutReminders';
+import CustomRemindersCard from './ui/CustomRemindersCard';
 import {
   MEDICAL_COACHING_DISCLAIMER,
   SAFETY_STOP_WARNING,
@@ -22,25 +31,13 @@ import {
 const SECTIONS = ['Split', 'Progression', 'Roadmap', 'Rules'] as const;
 type Section = typeof SECTIONS[number];
 
-const DEFAULT_WEEKLY_SPLIT = [
-  { day: 'Monday', type: 'Push A', focus: 'Chest · Shoulders · Triceps', isRest: false },
-  { day: 'Tuesday', type: 'Pull A', focus: 'Back · Biceps · Deadlift', isRest: false },
-  { day: 'Wednesday', type: 'Legs A', focus: 'Squat focus', isRest: false },
-  { day: 'Thursday', type: 'REST', focus: 'Recovery · eat at target', isRest: true },
-  { day: 'Friday', type: 'Push B', focus: 'Hypertrophy focus', isRest: false },
-  { day: 'Saturday', type: 'Pull B', focus: 'Volume focus', isRest: false },
-  { day: 'Sunday', type: 'Legs B', focus: 'RDL · BSS · Optional', isRest: true },
-];
-
 const RULES = [
-  { title: 'Hit your daily protein target', note: 'Use the Nutrition Calculator to combine meals accurately.', color: Colors.primary },
-  { title: 'Fuel consistently from morning', note: 'Spread protein across 3–4 feedings for muscle protein synthesis.', color: Colors.primary },
-  { title: 'Double progression model', note: 'Hit the top of your rep range across working sets, then increase weight.', color: Colors.primary },
-  { title: 'Track raw vs cooked weights', note: 'Weigh rice, oats, and meats consistently in the same prep state.', color: Colors.success },
-  { title: 'Weigh every morning', note: 'Log fasted morning weight for a clean 7-day smoothed trend.', color: '#FF9500' },
-  { title: '7–8 hours sleep minimum', note: 'Recovery determines overload readiness and CNS performance.', color: '#FF9500' },
-  { title: 'Never sacrifice form', note: 'If form breaks, hold or reduce load — never ego lift.', color: Colors.error },
-  { title: 'Deload every 5th–6th week', note: 'Reduce load or volume when recovery dips across multiple sessions.', color: Colors.error },
+  { title: 'Log completed working sets', note: 'The coach uses completed working sets for exercise recommendations; warm-ups and unfinished sets are excluded.', color: Colors.primary },
+  { title: 'Follow the exercise target', note: 'Rep ranges can differ by movement. Check LAST and TARGET on each exercise card.', color: Colors.primary },
+  { title: 'Repeat before adding load', note: 'The coach looks for repeated upper-range performance before suggesting a load increase.', color: Colors.primary },
+  { title: 'Log sleep and fatigue', note: 'Recovery entries help the coach decide when to hold or adjust a target.', color: '#FF9500' },
+  { title: 'Stop and report pain', note: 'Do not push through pain. Mark the exercise and seek qualified evaluation when needed.', color: Colors.error },
+  { title: 'Use nutrition trends', note: 'Treat calorie targets as estimates and review consistent bodyweight trends over time.', color: Colors.success },
 ];
 
 interface Props {
@@ -48,6 +45,17 @@ interface Props {
   weightLogs?: Record<string, number>;
   routines?: Routine[];
   historyCount?: number;
+  onCreateRoutine?: () => void;
+  onManageRoutines?: () => void;
+  onSetupProfile?: () => void;
+  weeklySchedule?: WeeklySchedule;
+  onUpdateWeeklySchedule?: (schedule: WeeklySchedule) => void;
+  workoutReminders?: WorkoutReminderPreferences;
+  onUpdateWorkoutReminders?: (preferences: WorkoutReminderPreferences) => Promise<boolean | void> | boolean | void;
+  customReminders?: CustomReminder[];
+  onAddCustomReminder?: (input: Omit<CustomReminder, 'id' | 'createdAt'>) => Promise<boolean | void> | boolean | void;
+  onToggleCustomReminder?: (id: string, enabled: boolean) => Promise<boolean | void> | boolean | void;
+  onDeleteCustomReminder?: (id: string) => void;
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -56,181 +64,476 @@ const SplitTab = ({
   userGoals,
   latestWeight,
   routines,
+  onCreateRoutine,
+  onManageRoutines,
+  onSetupProfile,
+  weeklySchedule,
+  onUpdateWeeklySchedule,
+  workoutReminders,
+  onUpdateWorkoutReminders,
+  customReminders = [],
+  onAddCustomReminder,
+  onToggleCustomReminder,
+  onDeleteCustomReminder,
 }: {
   userGoals?: UserGoals;
   latestWeight: number | null;
   routines: Routine[];
+  onCreateRoutine?: () => void;
+  onManageRoutines?: () => void;
+  onSetupProfile?: () => void;
+  weeklySchedule?: WeeklySchedule;
+  onUpdateWeeklySchedule?: (schedule: WeeklySchedule) => void;
+  workoutReminders?: WorkoutReminderPreferences;
+  onUpdateWorkoutReminders?: (preferences: WorkoutReminderPreferences) => Promise<boolean | void> | boolean | void;
+  customReminders?: CustomReminder[];
+  onAddCustomReminder?: (input: Omit<CustomReminder, 'id' | 'createdAt'>) => Promise<boolean | void> | boolean | void;
+  onToggleCustomReminder?: (id: string, enabled: boolean) => Promise<boolean | void> | boolean | void;
+  onDeleteCustomReminder?: (id: string) => void;
 }) => {
-  const age = userGoals?.age ?? 25;
-  const height = userGoals?.height_cm ?? 175;
-  const currentW = latestWeight ?? userGoals?.effective_weight ?? userGoals?.current_weight ?? 70;
+  const [showProfileDetails, setShowProfileDetails] = useState(false);
+  const [editingScheduleDay, setEditingScheduleDay] = useState<WeekdayKey | null>(null);
+  const [showReminderTimePicker, setShowReminderTimePicker] = useState(false);
+  const [reminderTimeDraft, setReminderTimeDraft] = useState({ hour: 8, minute: 0 });
+  const [isSavingReminder, setIsSavingReminder] = useState(false);
+  const [reminderError, setReminderError] = useState('');
+  const schedule = normalizeWeeklySchedule(weeklySchedule);
+  const todayKey = getWeekdayKey(new Date());
+  const reminderPreferences = workoutReminders ?? DEFAULT_WORKOUT_REMINDERS;
+  const reminderDays = WEEKDAYS.filter(({ key }) => {
+    const slot = schedule[key];
+    return slot.type === 'routine' && routines.some((routine) => routine.id === slot.routineId);
+  });
+  const formatReminderTime = (hour: number, minute: number) =>
+    new Date(2020, 0, 1, hour, minute).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const adjustReminderTime = (minutes: number) => {
+    const current = reminderTimeDraft.hour * 60 + reminderTimeDraft.minute;
+    const next = (current + minutes + 1440) % 1440;
+    setReminderTimeDraft({ hour: Math.floor(next / 60), minute: next % 60 });
+  };
+  const saveReminderPreferences = async (next: WorkoutReminderPreferences) => {
+    if (!onUpdateWorkoutReminders) return false;
+    setIsSavingReminder(true);
+    setReminderError('');
+    try {
+      const result = await onUpdateWorkoutReminders(next);
+      if (result === false) {
+        setReminderError('Notification permission was not granted. Allow notifications in your device settings to turn reminders on.');
+        return false;
+      }
+      return true;
+    } catch (error) {
+      console.warn('[Reminders] Could not update workout reminders:', error);
+      setReminderError('Could not update reminders. Please try again.');
+      return false;
+    } finally {
+      setIsSavingReminder(false);
+    }
+  };
+  const currentW = latestWeight ?? userGoals?.effective_weight ?? userGoals?.current_weight;
   const targetW = userGoals?.target_weight;
-  const tdee = userGoals?.tdee ?? 2500;
-  const goalMode = (userGoals?.goal_type || 'recomp').toUpperCase();
-  const modeLabel = (userGoals?.progression_mode || 'hypertrophy').toUpperCase();
-
+  const tdee = userGoals?.tdee;
   const targetCal = userGoals?.target_calories ?? tdee;
-  const restCal = Math.max(1200, targetCal - 200);
-  const proteinG = userGoals?.target_protein ?? Math.round(currentW * 1.8);
-  const fatG = userGoals?.target_fat ?? Math.max(40, Math.round((targetCal * 0.25) / 9));
-  const carbsG =
-    userGoals?.target_carbs ??
-    Math.max(50, Math.round((targetCal - proteinG * 4 - fatG * 9) / 4));
-  const restCarbsG = Math.max(40, Math.round((restCal - proteinG * 4 - fatG * 9) / 4));
-
+  const proteinG = userGoals?.target_protein ?? (currentW ? Math.round(currentW * 1.8) : undefined);
+  const fatG = userGoals?.target_fat ?? (targetCal ? Math.max(40, Math.round((targetCal * 0.25) / 9)) : undefined);
+  const carbsG = userGoals?.target_carbs ?? (targetCal && proteinG && fatG
+    ? Math.max(50, Math.round((targetCal - proteinG * 4 - fatG * 9) / 4))
+    : undefined);
   const statsRows: Array<[string, string]> = [
-    ['Goal Mode', `${goalMode} · ${modeLabel}`],
-    ['Age / Height', `${age} yrs · ${height} cm`],
-    ['Current Weight', `${currentW} kg${targetW ? ` → Goal ${targetW} kg` : ''}`],
-    ['Est. TDEE', `~${tdee.toLocaleString()} kcal`],
+    ...(userGoals?.goal_type ? [['Goal', userGoals.goal_type.toUpperCase()] as [string, string]] : []),
+    ...(userGoals?.progression_mode ? [['Training mode', userGoals.progression_mode.toUpperCase()] as [string, string]] : []),
+    ...(userGoals?.age ? [['Age', `${userGoals.age} yrs`] as [string, string]] : []),
+    ...(userGoals?.height_cm ? [['Height', `${userGoals.height_cm} cm`] as [string, string]] : []),
+    ...(currentW ? [['Current weight', `${currentW} kg${targetW ? ` · Goal ${targetW} kg` : ''}`] as [string, string]] : []),
+    ...(tdee ? [['Estimated maintenance', `~${tdee.toLocaleString()} kcal`] as [string, string]] : []),
+  ];
+
+  const openRoutineManager = routines.length > 0 ? onManageRoutines : onCreateRoutine;
+  const chooseScheduleSlot = (slot: WeeklyScheduleSlot) => {
+    if (!editingScheduleDay || !onUpdateWeeklySchedule) return;
+    onUpdateWeeklySchedule({ ...schedule, [editingScheduleDay]: slot });
+    setEditingScheduleDay(null);
+  };
+
+  return (
+    <View>
+      <View style={styles.card}>
+        <View style={styles.planHeaderRow}>
+          <View style={{ flex: 1 }}>
+            <AppleText style={styles.cardTitle}>Your training plan</AppleText>
+            <AppleText style={styles.note}>
+              {routines.length > 0
+                ? `${routines.length} saved ${routines.length === 1 ? 'routine' : 'routines'} · shown in workout order`
+                : 'Create routines to build your own workout order.'}
+            </AppleText>
+          </View>
+          {routines.length > 0 ? (
+            <TouchableOpacity onPress={openRoutineManager} style={styles.smallAction} activeOpacity={0.75}>
+              <AppleText style={styles.smallActionText}>Manage</AppleText>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        {routines.length > 0 ? (
+          <View style={{ marginTop: 14 }}>
+            {routines.map((r, index) => (
+              <View key={r.id} style={[styles.routineRow, index === routines.length - 1 && { borderBottomWidth: 0 }]}>
+                <View style={styles.routineOrder}><AppleText style={styles.routineOrderText}>{String(index + 1).padStart(2, '0')}</AppleText></View>
+                <View style={{ flex: 1 }}>
+                  <AppleText style={styles.splitDay} numberOfLines={1}>{r.name}</AppleText>
+                  <AppleText style={styles.splitFocus} numberOfLines={1}>
+                    {(r.plannedExercises || []).length} exercises{r.plannedExercises?.length ? ` · ${r.plannedExercises.slice(0, 2).join(' · ')}${r.plannedExercises.length > 2 ? '…' : ''}` : ''}
+                  </AppleText>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.emptyPlan}>
+            <AppleText style={styles.emptyPlanTitle}>No saved routines yet</AppleText>
+            <AppleText style={styles.note}>Add the workouts you want to follow. You can choose exercises and reorder the routines later.</AppleText>
+            <TouchableOpacity onPress={openRoutineManager} style={styles.primaryAction} activeOpacity={0.8}>
+              <AppleText style={styles.primaryActionText}>Create your first routine</AppleText>
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      <View style={styles.card}>
+        <AppleText style={styles.cardTitle}>Weekly schedule</AppleText>
+        <AppleText style={styles.note}>
+          Choose a routine, mark a rest day, or leave a day on automatic split order. You can still choose another workout at any time.
+        </AppleText>
+        <View style={{ marginTop: 10 }}>
+          {WEEKDAYS.map(({ key, label }) => {
+            const slot = schedule[key];
+            const assignedRoutine = slot.type === 'routine'
+              ? routines.find((routine) => routine.id === slot.routineId)
+              : undefined;
+            const slotLabel = slot.type === 'rest'
+              ? 'Rest day'
+              : slot.type === 'routine'
+              ? assignedRoutine?.name || 'Choose another routine'
+              : 'Automatic sequence';
+            const isEditing = editingScheduleDay === key;
+
+            return (
+              <View key={key} style={styles.scheduleDayWrap}>
+                <TouchableOpacity
+                  onPress={() => setEditingScheduleDay(isEditing ? null : key)}
+                  style={styles.scheduleDayRow}
+                  activeOpacity={0.75}
+                >
+                  <View style={{ flex: 1 }}>
+                    <AppleText style={styles.scheduleDayName}>{label}{key === todayKey ? ' · Today' : ''}</AppleText>
+                    <AppleText style={styles.scheduleDayValue}>{slotLabel}</AppleText>
+                  </View>
+                  <AppleText style={styles.scheduleEditText}>{isEditing ? 'Close' : 'Change'}</AppleText>
+                </TouchableOpacity>
+                {isEditing ? (
+                  <View style={styles.scheduleChoices}>
+                    <TouchableOpacity
+                      onPress={() => chooseScheduleSlot({ type: 'auto' })}
+                      style={[styles.scheduleChoice, slot.type === 'auto' && styles.scheduleChoiceSelected]}
+                      activeOpacity={0.75}
+                    >
+                      <AppleText style={[styles.scheduleChoiceText, slot.type === 'auto' && styles.scheduleChoiceTextSelected]}>Automatic sequence</AppleText>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => chooseScheduleSlot({ type: 'rest' })}
+                      style={[styles.scheduleChoice, slot.type === 'rest' && styles.scheduleChoiceSelected]}
+                      activeOpacity={0.75}
+                    >
+                      <AppleText style={[styles.scheduleChoiceText, slot.type === 'rest' && styles.scheduleChoiceTextSelected]}>Rest day</AppleText>
+                    </TouchableOpacity>
+                    {routines.map((routine) => {
+                      const isSelected = slot.type === 'routine' && slot.routineId === routine.id;
+                      return (
+                        <TouchableOpacity
+                          key={routine.id}
+                          onPress={() => chooseScheduleSlot({ type: 'routine', routineId: routine.id })}
+                          style={[styles.scheduleChoice, isSelected && styles.scheduleChoiceSelected]}
+                          activeOpacity={0.75}
+                        >
+                          <AppleText style={[styles.scheduleChoiceText, isSelected && styles.scheduleChoiceTextSelected]}>{routine.name}</AppleText>
+                        </TouchableOpacity>
+                      );
+                    })}
+                    {routines.length === 0 ? (
+                      <AppleText style={[styles.note, { width: '100%' }]}>Create a routine first to assign a workout day.</AppleText>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.reminderTitleRow}>
+          <View style={{ flex: 1 }}>
+            <AppleText style={styles.cardTitle}>Workout reminders</AppleText>
+            <AppleText style={styles.note}>Optional reminders for planned training days.</AppleText>
+          </View>
+          {Platform.OS !== 'web' ? (
+            <Switch
+              accessibilityLabel="Enable workout reminders"
+              value={reminderPreferences.enabled}
+              disabled={isSavingReminder || (reminderDays.length === 0 && !reminderPreferences.enabled)}
+              onValueChange={(enabled) => {
+                void saveReminderPreferences({ ...reminderPreferences, enabled });
+              }}
+              trackColor={{ false: Colors.border, true: Colors.primary + '88' }}
+              thumbColor={reminderPreferences.enabled ? Colors.primary : '#F4F4F5'}
+            />
+          ) : null}
+        </View>
+
+        {Platform.OS === 'web' ? (
+          <AppleText style={styles.note}>Install the Android or iOS app to receive device reminders.</AppleText>
+        ) : (
+          <>
+            <TouchableOpacity
+              onPress={() => {
+                setReminderTimeDraft({ hour: reminderPreferences.hour, minute: reminderPreferences.minute });
+                setShowReminderTimePicker(true);
+              }}
+              style={styles.reminderTimeRow}
+              activeOpacity={0.75}
+            >
+              <View style={{ flex: 1 }}>
+                <AppleText style={styles.reminderTimeLabel}>Reminder time</AppleText>
+                <AppleText style={styles.note}>Uses this phone’s local time.</AppleText>
+              </View>
+              <AppleText style={styles.reminderTimeValue}>{formatReminderTime(reminderPreferences.hour, reminderPreferences.minute)}</AppleText>
+            </TouchableOpacity>
+            <AppleText style={styles.reminderFootnote}>
+              {reminderDays.length > 0
+                ? `Repeats on ${reminderDays.length} scheduled workout ${reminderDays.length === 1 ? 'day' : 'days'}.`
+                : 'Assign a saved routine to a weekday to receive reminders.'}
+              {' '}Rest days and automatic-sequence days are skipped.
+            </AppleText>
+          </>
+        )}
+        {reminderError ? <AppleText style={styles.reminderError}>{reminderError}</AppleText> : null}
+      </View>
+
+      {onAddCustomReminder && onToggleCustomReminder && onDeleteCustomReminder ? (
+        <CustomRemindersCard
+          reminders={customReminders}
+          onAddReminder={onAddCustomReminder}
+          onToggleReminder={onToggleCustomReminder}
+          onDeleteReminder={onDeleteCustomReminder}
+        />
+      ) : null}
+
+      <Modal
+        visible={showReminderTimePicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowReminderTimePicker(false)}
+      >
+        <View style={styles.reminderModalBackdrop}>
+          <View style={styles.reminderModalCard}>
+            <AppleText style={styles.reminderModalTitle}>Choose reminder time</AppleText>
+            <AppleText style={styles.reminderModalTime}>
+              {formatReminderTime(reminderTimeDraft.hour, reminderTimeDraft.minute)}
+            </AppleText>
+            <View style={styles.reminderAdjustRow}>
+              <TouchableOpacity onPress={() => adjustReminderTime(-60)} style={styles.reminderAdjustButton} activeOpacity={0.75}>
+                <AppleText style={styles.reminderAdjustText}>− 1 hour</AppleText>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => adjustReminderTime(60)} style={styles.reminderAdjustButton} activeOpacity={0.75}>
+                <AppleText style={styles.reminderAdjustText}>+ 1 hour</AppleText>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.reminderAdjustRow}>
+              <TouchableOpacity onPress={() => adjustReminderTime(-15)} style={styles.reminderAdjustButton} activeOpacity={0.75}>
+                <AppleText style={styles.reminderAdjustText}>− 15 min</AppleText>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => adjustReminderTime(15)} style={styles.reminderAdjustButton} activeOpacity={0.75}>
+                <AppleText style={styles.reminderAdjustText}>+ 15 min</AppleText>
+              </TouchableOpacity>
+            </View>
+            <AppleText style={styles.reminderModalNote}>The reminder repeats weekly at this local time.</AppleText>
+            <View style={styles.reminderModalActions}>
+              <TouchableOpacity onPress={() => setShowReminderTimePicker(false)} style={styles.reminderCancelButton} activeOpacity={0.75}>
+                <AppleText style={styles.reminderCancelText}>Cancel</AppleText>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={async () => {
+                  const saved = await saveReminderPreferences({ ...reminderPreferences, ...reminderTimeDraft });
+                  if (saved) setShowReminderTimePicker(false);
+                }}
+                style={[styles.primaryAction, isSavingReminder && { opacity: 0.6 }]}
+                disabled={isSavingReminder}
+                activeOpacity={0.8}
+              >
+                <AppleText style={styles.primaryActionText}>{isSavingReminder ? 'Saving…' : 'Save time'}</AppleText>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <View style={styles.card}>
+        <AppleText style={styles.cardTitle}>Calorie & Macro Targets</AppleText>
+        {targetCal ? (
+          <View style={styles.targetRow}>
+            <View style={[styles.targetBox, { borderColor: Colors.primary }]}>
+              <AppleText style={[styles.targetLabel, { color: Colors.primary }]}>Daily target</AppleText>
+              <AppleText style={styles.targetCal}>{targetCal.toLocaleString()}</AppleText>
+              <AppleText style={styles.targetUnit}>kcal</AppleText>
+              {proteinG && carbsG && fatG ? <AppleText style={styles.targetMacro}>P {proteinG}g · C {carbsG}g · F {fatG}g</AppleText> : null}
+            </View>
+          </View>
+        ) : (
+          <View style={styles.emptyPlan}>
+            <AppleText style={styles.note}>Set up your profile to see your calorie and macro targets here.</AppleText>
+            {onSetupProfile ? (
+              <TouchableOpacity onPress={onSetupProfile} style={styles.smallAction} activeOpacity={0.75}>
+                <AppleText style={styles.smallActionText}>Set up profile</AppleText>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        )}
+      </View>
+
+      <View style={styles.card}>
+        <TouchableOpacity onPress={() => setShowProfileDetails((show) => !show)} style={styles.planHeaderRow} activeOpacity={0.75}>
+          <View style={{ flex: 1 }}>
+            <AppleText style={styles.cardTitle}>Profile details</AppleText>
+            <AppleText style={styles.note}>{statsRows.length ? 'Your saved training and body details' : 'No profile details saved yet'}</AppleText>
+          </View>
+          <AppleText style={styles.smallActionText}>{showProfileDetails ? 'Hide' : 'View'}</AppleText>
+        </TouchableOpacity>
+        {showProfileDetails ? (
+          statsRows.length ? statsRows.map(([k, v]) => (
+            <View key={k} style={styles.statRow}>
+              <AppleText style={styles.statKey}>{k}</AppleText>
+              <AppleText style={styles.statVal}>{v}</AppleText>
+            </View>
+          )) : <AppleText style={styles.note}>Add your details in profile settings to see them here.</AppleText>
+        ) : null}
+      </View>
+    </View>
+  );
+};
+
+const ProgressionTab = ({ mode }: { mode: ProgressionMode }) => {
+  const [minReps, maxReps] = MODE_REP_RANGES[mode];
+  const modeLabel = mode.charAt(0).toUpperCase() + mode.slice(1);
+  const incrementRows = [
+    ['Barbell', `+${EQUIPMENT_INCREMENTS.barbell} kg`],
+    ['Dumbbell', `+${EQUIPMENT_INCREMENTS.dumbbell} kg`],
+    ['Machine / cable', `+${EQUIPMENT_INCREMENTS.machine} kg`],
+    ['Bodyweight', 'Build reps first'],
   ];
 
   return (
     <View>
       <View style={[styles.card, { borderLeftWidth: 3, borderLeftColor: Colors.primary }]}>
-        <AppleText style={styles.cardTitle}>Your Live Stats</AppleText>
-        {statsRows.map(([k, v]) => (
-          <View key={k} style={styles.statRow}>
-            <AppleText style={styles.statKey}>{k}</AppleText>
-            <AppleText style={styles.statVal}>{v}</AppleText>
+        <AppleText style={styles.cardTitle}>Your progression mode</AppleText>
+        <View style={styles.modeSummary}>
+          <View style={{ flex: 1 }}>
+            <AppleText style={styles.modeLabel}>{modeLabel}</AppleText>
+            <AppleText style={styles.note}>Typical starting range; individual exercises can use their own range.</AppleText>
+          </View>
+          <View style={styles.repRangeBadge}>
+            <AppleText style={styles.repRangeText}>{minReps}-{maxReps} reps</AppleText>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <AppleText style={styles.cardTitle}>How the next target is chosen</AppleText>
+        {[
+          ['1', 'Log completed working sets', 'The coach uses your recorded performance for that exercise. Warm-ups and unfinished sets do not qualify.'],
+          ['2', 'Build reps with good form', `Work within the exercise target. The general ${minReps}-${maxReps} range may differ for a specific movement.`],
+          ['3', 'Repeat before adding load', 'The coach looks for repeated upper-range performance, then suggests a small equipment-appropriate increase when recovery allows.'],
+        ].map(([number, title, note]) => (
+          <View key={number} style={styles.progressionStep}>
+            <View style={styles.routineOrder}><AppleText style={styles.routineOrderText}>{number}</AppleText></View>
+            <View style={{ flex: 1 }}>
+              <AppleText style={styles.progressionStepTitle}>{title}</AppleText>
+              <AppleText style={styles.note}>{note}</AppleText>
+            </View>
           </View>
         ))}
       </View>
 
       <View style={styles.card}>
-        <AppleText style={styles.cardTitle}>
-          {routines.length > 0 ? 'Your Saved Routines' : 'Weekly Split Template'}
+        <AppleText style={styles.cardTitle}>Recovery and safety can hold progression</AppleText>
+        <AppleText style={styles.note}>
+          High fatigue, poor sleep, a longer break, very hard sets, or reported pain can change the next target. Follow the exercise card explanation; a heavier load is not always the next step.
         </AppleText>
-        {routines.length > 0
-          ? routines.map((r) => (
-              <View key={r.id} style={styles.splitRow}>
-                <View style={[styles.splitDot, { backgroundColor: Colors.primary }]} />
-                <View style={{ flex: 1 }}>
-                  <AppleText style={styles.splitDay}>
-                    <AppleText style={{ fontWeight: '700' }}>{r.name}</AppleText>
-                  </AppleText>
-                  <AppleText style={styles.splitFocus} numberOfLines={2}>
-                    {r.plannedExercises.join(' · ')}
-                  </AppleText>
-                </View>
-              </View>
-            ))
-          : DEFAULT_WEEKLY_SPLIT.map((d) => (
-              <View key={d.day} style={[styles.splitRow, d.isRest && { opacity: 0.55 }]}>
-                <View
-                  style={[
-                    styles.splitDot,
-                    { backgroundColor: d.isRest ? Colors.textSecondary : Colors.primary },
-                  ]}
-                />
-                <View style={{ flex: 1 }}>
-                  <AppleText style={styles.splitDay}>
-                    {d.day} — <AppleText style={{ fontWeight: '700' }}>{d.type}</AppleText>
-                  </AppleText>
-                  <AppleText style={styles.splitFocus}>{d.focus}</AppleText>
-                </View>
-              </View>
-            ))}
       </View>
 
       <View style={styles.card}>
-        <AppleText style={styles.cardTitle}>Calorie & Macro Targets</AppleText>
-        <View style={styles.targetRow}>
-          <View style={[styles.targetBox, { borderColor: Colors.primary }]}>
-            <AppleText style={[styles.targetLabel, { color: Colors.primary }]}>Training Day</AppleText>
-            <AppleText style={styles.targetCal}>{targetCal.toLocaleString()}</AppleText>
-            <AppleText style={styles.targetUnit}>kcal</AppleText>
-            <AppleText style={styles.targetMacro}>
-              P {proteinG}g · C {carbsG}g · F {fatG}g
-            </AppleText>
+        <AppleText style={styles.cardTitle}>Default load increments</AppleText>
+        {incrementRows.map(([label, value]) => (
+          <View key={label} style={styles.statRow}>
+            <AppleText style={styles.statKey}>{label}</AppleText>
+            <AppleText style={[styles.statVal, { fontSize: 13 }]}>{value}</AppleText>
           </View>
-          <View style={[styles.targetBox, { borderColor: Colors.textSecondary }]}>
-            <AppleText style={[styles.targetLabel, { color: Colors.textSecondary }]}>Rest Day</AppleText>
-            <AppleText style={styles.targetCal}>{restCal.toLocaleString()}</AppleText>
-            <AppleText style={styles.targetUnit}>kcal</AppleText>
-            <AppleText style={styles.targetMacro}>
-              P {proteinG}g · C {restCarbsG}g · F {fatG}g
-            </AppleText>
-          </View>
-        </View>
+        ))}
+        <AppleText style={[styles.note, { marginTop: 8 }]}>An exercise can have its own increment. Duration and distance exercises progress using their tracked measure.</AppleText>
       </View>
     </View>
   );
 };
 
-const ProgressionTab = ({ mode }: { mode: string }) => (
+const RoadmapTab = ({
+  historyCount,
+  routineCount,
+  onCreateRoutine,
+}: {
+  historyCount: number;
+  routineCount: number;
+  onCreateRoutine?: () => void;
+}) => (
   <View>
     <View style={styles.card}>
-      <AppleText style={styles.cardTitle}>Double Progression Model ({mode.toUpperCase()})</AppleText>
-      <AppleText style={[styles.note, { marginBottom: 12 }]}>
-        Hit top of rep range across working sets for 2 consecutive sessions → increase weight next session.
+      <AppleText style={styles.cardTitle}>A plan that adapts as you train</AppleText>
+      <AppleText style={styles.note}>
+        There is no fixed week-by-week schedule here. Your next steps come from your saved routines, completed sessions, and the recovery information you log.
       </AppleText>
-      {[
-        { wk: '1', weight: '60 kg', sets: '3 × 8', status: 'Start', color: Colors.textSecondary },
-        { wk: '2', weight: '60 kg', sets: '3 × 9', status: '+1 rep', color: Colors.primary },
-        { wk: '3', weight: '60 kg', sets: '3 × 10', status: 'Progress', color: Colors.primary },
-        { wk: '4', weight: '60 kg', sets: '3 × 12', status: 'Top of range!', color: '#FF9500' },
-        { wk: '5', weight: '62.5 kg', sets: '3 × 8', status: '↑ Weight, reset reps', color: Colors.success },
-      ].map((row) => (
-        <View key={row.wk} style={styles.tableRow}>
-          <AppleText style={styles.tableWk}>Wk {row.wk}</AppleText>
-          <AppleText style={styles.tableWeight}>{row.weight}</AppleText>
-          <AppleText style={styles.tableSets}>{row.sets}</AppleText>
-          <View style={[styles.statusChip, { backgroundColor: row.color + '18' }]}>
-            <AppleText style={[styles.statusText, { color: row.color }]}>{row.status}</AppleText>
-          </View>
-        </View>
-      ))}
     </View>
-
     <View style={styles.card}>
-      <AppleText style={styles.cardTitle}>Equipment Increment Rules</AppleText>
-      {[
-        ['Barbell compounds', '+2.5 kg'],
-        ['Dumbbell compounds', '+2.0 kg'],
-        ['Dumbbell isolations', '+1.0 kg'],
-        ['Machines & cables', '+2.5–5.0 kg'],
-        ['Bodyweight', '+1 rep, then add external load'],
-        ['Training mode ranges', 'Beg 5–8 · Hyp 8–12 · Adv 4–6'],
-      ].map(([k, v]) => (
-        <View key={k} style={styles.statRow}>
-          <AppleText style={styles.statKey}>{k}</AppleText>
-          <AppleText style={[styles.statVal, { fontSize: 13 }]}>{v}</AppleText>
+      <AppleText style={styles.cardTitle}>Your next steps</AppleText>
+      <View style={styles.roadmapRow}>
+        <View style={[styles.roadmapDot, { backgroundColor: routineCount ? Colors.success : Colors.primary }]} />
+        <View style={styles.roadmapContent}>
+          <AppleText style={styles.roadmapTitle}>Set your routine order</AppleText>
+          <AppleText style={styles.roadmapItem}>
+            {routineCount ? `${routineCount} saved ${routineCount === 1 ? 'routine' : 'routines'} are available in your workout order.` : 'Create a routine to give your next workout a clear starting point.'}
+          </AppleText>
+          {!routineCount && onCreateRoutine ? (
+            <TouchableOpacity onPress={onCreateRoutine} style={[styles.smallAction, { alignSelf: 'flex-start', marginTop: 8 }]} activeOpacity={0.75}>
+              <AppleText style={styles.smallActionText}>Create a routine</AppleText>
+            </TouchableOpacity>
+          ) : null}
         </View>
-      ))}
+      </View>
+      <View style={styles.roadmapRow}>
+        <View style={[styles.roadmapDot, { backgroundColor: historyCount ? Colors.success : Colors.textSecondary }]} />
+        <View style={styles.roadmapContent}>
+          <AppleText style={styles.roadmapTitle}>Log completed workouts</AppleText>
+          <AppleText style={styles.roadmapItem}>
+            {historyCount ? `${historyCount} ${historyCount === 1 ? 'workout is' : 'workouts are'} in your history. New sessions make exercise recommendations more useful.` : 'No completed sessions are saved yet. Your exercise targets will have limited history until you log workouts.'}
+          </AppleText>
+        </View>
+      </View>
+      <View style={[styles.roadmapRow, { marginBottom: 0 }]}>
+        <View style={[styles.roadmapDot, { backgroundColor: Colors.primary }]} />
+        <View style={styles.roadmapContent}>
+          <AppleText style={styles.roadmapTitle}>Review your trends</AppleText>
+          <AppleText style={styles.roadmapItem}>Use History for exercise charts and the weekly coach report when enough data is available.</AppleText>
+        </View>
+      </View>
     </View>
   </View>
 );
-
-const RoadmapTab = ({ tdee }: { tdee: number }) => {
-  const roadmap = [
-    { weeks: '1–2', title: 'Form Foundation', color: Colors.textSecondary, items: ['Learn movement patterns', 'Form over weight — no ego lifting', 'Track protein & calories consistently'] },
-    { weeks: '3–5', title: 'First Progress Block', color: Colors.primary, items: ['Apply double progression consistently', 'Log every working set', 'Expect rapid neurological strength gains'] },
-    { weeks: '6', title: 'Deload Week', color: '#FF9500', items: ['Reduce weights by 30–40%', 'Same movement quality, lower fatigue', `Eat near maintenance (~${tdee.toLocaleString()} kcal)`] },
-    { weeks: '7–10', title: 'Second Training Block', color: Colors.primary, items: ['Push new working-weight PRs', 'Monitor 7-day weight trend', 'Continue double progression'] },
-    { weeks: '11', title: 'Deload Week 2', color: '#FF9500', items: ['Same deload protocol', 'Review strength charts', 'Assess 7-day weight trend'] },
-    { weeks: '12', title: 'Reassess & Recalibrate', color: Colors.success, items: ['Compare progress photos & measurements', 'Review 1RM trends', 'Adjust goal calories in Settings'] },
-  ];
-
-  return (
-    <View style={styles.card}>
-      <AppleText style={[styles.cardTitle, { marginBottom: 16 }]}>12-Week Training Blueprint</AppleText>
-      {roadmap.map((phase, i) => (
-        <View key={i} style={styles.roadmapRow}>
-          <View style={[styles.roadmapLine, i === roadmap.length - 1 && { opacity: 0 }]} />
-          <View style={[styles.roadmapDot, { backgroundColor: phase.color }]} />
-          <View style={styles.roadmapContent}>
-            <AppleText style={[styles.roadmapWeeks, { color: phase.color }]}>WEEK {phase.weeks}</AppleText>
-            <AppleText style={styles.roadmapTitle}>{phase.title}</AppleText>
-            {phase.items.map((item, j) => (
-              <AppleText key={j} style={styles.roadmapItem}>· {item}</AppleText>
-            ))}
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-};
 
 const RulesTab = () => {
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
@@ -296,12 +599,11 @@ const RulesTab = () => {
         ))}
       </View>
 
-      <View style={[styles.card, { borderLeftWidth: 3, borderLeftColor: Colors.error }]}>
-        <AppleText style={styles.cardTitle}>Overtraining Warning Signs</AppleText>
-        {['Soreness lasting 4+ days', 'Strength consistently dropping', 'Poor sleep despite being tired', 'Low motivation across sessions'].map((s, i) => (
-          <AppleText key={i} style={[styles.roadmapItem, { color: Colors.error }]}>⚠  {s}</AppleText>
-        ))}
-        <AppleText style={[styles.note, { marginTop: 10 }]}>3+ signs → Take a deload week. Eat at maintenance. Sleep 8+ hrs.</AppleText>
+      <View style={[styles.card, { borderLeftWidth: 3, borderLeftColor: '#FF9500' }]}>
+        <AppleText style={styles.cardTitle}>Rest and deloads</AppleText>
+        <AppleText style={styles.note}>
+          The plan does not schedule deloads on a fixed week. If fatigue and performance stay poor across multiple sessions, consider reducing working sets or taking an extra rest day.
+        </AppleText>
       </View>
     </View>
   );
@@ -313,6 +615,18 @@ const RecompPlanScreen: React.FC<Props> = ({
   userGoals,
   weightLogs = {},
   routines = [],
+  historyCount = 0,
+  onCreateRoutine,
+  onManageRoutines,
+  onSetupProfile,
+  weeklySchedule,
+  onUpdateWeeklySchedule,
+  workoutReminders,
+  onUpdateWorkoutReminders,
+  customReminders = [],
+  onAddCustomReminder,
+  onToggleCustomReminder,
+  onDeleteCustomReminder,
 }) => {
   const insets = useSafeAreaInsets();
   const navHeight = useBottomNavHeight();
@@ -332,7 +646,7 @@ const RecompPlanScreen: React.FC<Props> = ({
       {/* Header */}
       <View style={styles.header}>
         <AppleText style={styles.headerTitle}>Training Plan</AppleText>
-        <AppleText style={styles.headerSub}>Live targets · progression model · blueprint</AppleText>
+        <AppleText style={styles.headerSub}>Training split, progression, and daily targets</AppleText>
       </View>
 
       {/* Inner tabs */}
@@ -356,12 +670,33 @@ const RecompPlanScreen: React.FC<Props> = ({
         showsVerticalScrollIndicator={false}
       >
         {activeSection === 'Split' && (
-          <SplitTab userGoals={userGoals} latestWeight={latestWeight} routines={routines} />
+          <SplitTab
+            userGoals={userGoals}
+            latestWeight={latestWeight}
+            routines={routines}
+            onCreateRoutine={onCreateRoutine}
+            onManageRoutines={onManageRoutines}
+            onSetupProfile={onSetupProfile}
+            weeklySchedule={weeklySchedule}
+            onUpdateWeeklySchedule={onUpdateWeeklySchedule}
+            workoutReminders={workoutReminders}
+            onUpdateWorkoutReminders={onUpdateWorkoutReminders}
+            customReminders={customReminders}
+            onAddCustomReminder={onAddCustomReminder}
+            onToggleCustomReminder={onToggleCustomReminder}
+            onDeleteCustomReminder={onDeleteCustomReminder}
+          />
         )}
         {activeSection === 'Progression' && (
           <ProgressionTab mode={userGoals?.progression_mode || 'hypertrophy'} />
         )}
-        {activeSection === 'Roadmap' && <RoadmapTab tdee={userGoals?.tdee ?? 2500} />}
+        {activeSection === 'Roadmap' && (
+          <RoadmapTab
+            historyCount={historyCount ?? 0}
+            routineCount={routines.length}
+            onCreateRoutine={onCreateRoutine}
+          />
+        )}
         {activeSection === 'Rules' && <RulesTab />}
       </ScrollView>
     </View>
@@ -382,6 +717,49 @@ const styles = StyleSheet.create({ // @allow-raw-styles
   tabTextActive: { color: '#fff' },
   scrollContent: { padding: Spacing.lg },
   card: { backgroundColor: Colors.card, borderRadius: Radius.md, padding: Spacing.md, marginBottom: 12, ...Shadows.sm },
+  planHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  modeSummary: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  modeLabel: { fontSize: 20, fontWeight: '700', color: Colors.textPrimary, marginBottom: 4 },
+  repRangeBadge: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: Radius.md, backgroundColor: Colors.primary + '14' },
+  repRangeText: { fontSize: 14, fontWeight: '700', color: Colors.primary },
+  progressionStep: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  progressionStepTitle: { fontSize: 14, fontWeight: '700', color: Colors.textPrimary, marginBottom: 3 },
+  smallAction: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: Radius.full, backgroundColor: Colors.primary + '14' },
+  smallActionText: { fontSize: 13, fontWeight: '700', color: Colors.primary },
+  routineRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: Colors.border },
+  scheduleDayWrap: { borderBottomWidth: 1, borderBottomColor: Colors.border },
+  scheduleDayRow: { flexDirection: 'row', alignItems: 'center', minHeight: 54, gap: 8 },
+  scheduleDayName: { fontSize: 13, fontWeight: '700', color: Colors.textPrimary },
+  scheduleDayValue: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
+  scheduleEditText: { color: Colors.primary, fontSize: 12, fontWeight: '700', paddingVertical: 8, paddingLeft: 12 },
+  scheduleChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, paddingBottom: 12 },
+  scheduleChoice: { borderRadius: Radius.full, borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 11, paddingVertical: 8, backgroundColor: Colors.background },
+  scheduleChoiceSelected: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  scheduleChoiceText: { fontSize: 12, fontWeight: '600', color: Colors.textSecondary },
+  scheduleChoiceTextSelected: { color: '#fff' },
+  reminderTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  reminderTimeRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderTopWidth: 1, borderTopColor: Colors.border, marginTop: 12 },
+  reminderTimeLabel: { fontSize: 14, fontWeight: '600', color: Colors.textPrimary, marginBottom: 2 },
+  reminderTimeValue: { fontSize: 15, fontWeight: '700', color: Colors.primary },
+  reminderFootnote: { fontSize: 12, color: Colors.textSecondary, lineHeight: 17, marginTop: 2 },
+  reminderError: { fontSize: 12, color: Colors.error, lineHeight: 17, marginTop: 8 },
+  reminderModalBackdrop: { flex: 1, backgroundColor: 'rgba(10,10,10,0.44)', justifyContent: 'center', alignItems: 'center', padding: 20 },
+  reminderModalCard: { width: '100%', maxWidth: 360, borderRadius: Radius.lg, backgroundColor: Colors.card, borderWidth: 1, borderColor: Colors.border, padding: 20 },
+  reminderModalTitle: { fontSize: 17, fontWeight: '700', color: Colors.textPrimary, textAlign: 'center' },
+  reminderModalTime: { fontSize: 34, fontWeight: '800', color: Colors.textPrimary, textAlign: 'center', marginTop: 14, marginBottom: 16 },
+  reminderAdjustRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  reminderAdjustButton: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background, paddingVertical: 11 },
+  reminderAdjustText: { fontSize: 13, fontWeight: '600', color: Colors.textPrimary },
+  reminderModalNote: { fontSize: 12, color: Colors.textSecondary, textAlign: 'center', marginTop: 14, lineHeight: 17 },
+  reminderModalActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10, marginTop: 20 },
+  reminderCancelButton: { paddingHorizontal: 12, paddingVertical: 10 },
+  reminderCancelText: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary },
+  routineOrder: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary + '14' },
+  routineOrderText: { fontSize: 12, fontWeight: '700', color: Colors.primary },
+  emptyPlan: { marginTop: 14, gap: 8 },
+  emptyPlanTitle: { fontSize: 14, fontWeight: '700', color: Colors.textPrimary },
+  primaryAction: { alignSelf: 'flex-start', paddingHorizontal: 14, paddingVertical: 10, borderRadius: Radius.full, backgroundColor: Colors.primary, marginTop: 4 },
+  primaryActionText: { fontSize: 13, fontWeight: '700', color: '#fff' },
   cardTitle: { fontSize: 15, fontWeight: '700', color: Colors.textPrimary, marginBottom: 10 },
   statRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: Colors.border },
   statKey: { fontSize: 14, color: Colors.textSecondary },

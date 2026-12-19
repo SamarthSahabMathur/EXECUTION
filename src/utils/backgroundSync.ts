@@ -11,7 +11,71 @@
  *  5. Failures are silent — app works offline, syncs when connected.
  */
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from './supabase';
+import type { WeeklySchedule } from './weeklySchedule';
+import type { CustomReminder } from './customReminderHelpers';
+
+const PENDING_SYNC_KEY = '@execution:pending_sync_queue_v1';
+
+export type PendingSyncTaskType =
+  | 'routine'
+  | 'weekly_schedule'
+  | 'weight_log'
+  | 'user_goals'
+  | 'nutrition_log'
+  | 'custom_reminders';
+
+export interface PendingSyncItem {
+  key: string;
+  type: PendingSyncTaskType;
+  payload: any;
+  queuedAt: number;
+}
+
+const loadQueue = async (): Promise<PendingSyncItem[]> => {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_SYNC_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveQueue = async (items: PendingSyncItem[]) => {
+  try {
+    if (items.length === 0) await AsyncStorage.removeItem(PENDING_SYNC_KEY);
+    else await AsyncStorage.setItem(PENDING_SYNC_KEY, JSON.stringify(items));
+  } catch {
+    // Non-critical queue persistence failure
+  }
+};
+
+export const enqueuePendingSync = async (
+  key: string,
+  type: PendingSyncTaskType,
+  payload: any
+): Promise<void> => {
+  const q = await loadQueue();
+  const filtered = q.filter((item) => item.key !== key);
+  filtered.push({ key, type, payload, queuedAt: Date.now() });
+  await saveQueue(filtered);
+};
+
+export const dequeuePendingSync = async (key: string): Promise<void> => {
+  const q = await loadQueue();
+  const filtered = q.filter((item) => item.key !== key);
+  if (filtered.length !== q.length) {
+    await saveQueue(filtered);
+  }
+};
+
+export const getPendingSyncCount = async (): Promise<number> => {
+  const q = await loadQueue();
+  return q.length;
+};
 
 // ── USER AUTH CACHE ─────────────────────────────────────────────────────────
 // Avoid calling getUser() on every button tap (massive latency source)
@@ -39,14 +103,22 @@ export const invalidateUserCache = () => {
 // Collapses multiple rapid taps into a single network request
 const debounceTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
-export const debounceSync = (key: string, fn: () => Promise<void>, delay = 600) => {
+export const debounceSync = (
+  key: string,
+  fn: () => Promise<void>,
+  delay = 600,
+  offlineFallback?: { type: PendingSyncTaskType; payload: any }
+) => {
   if (debounceTimers[key]) clearTimeout(debounceTimers[key]);
   debounceTimers[key] = setTimeout(async () => {
     try {
       await fn();
+      await dequeuePendingSync(key);
     } catch (e) {
-      // Silent fail — local state is already correct
-      console.warn(`[Sync] ${key} failed silently:`, e);
+      if (offlineFallback) {
+        await enqueuePendingSync(key, offlineFallback.type, offlineFallback.payload);
+      }
+      console.warn(`[Sync] ${key} queued/failed silently:`, e);
     }
     delete debounceTimers[key];
   }, delay);
@@ -58,26 +130,71 @@ export const fireAndForget = (fn: () => Promise<void>) => {
   fn().catch(e => console.warn('[Sync] fire-and-forget failed:', e));
 };
 
+// ── CORE PUSH HELPERS (SHARED BY LIVE & RETRY QUEUE) ───────────────────────
+const pushRoutineRecord = async (
+  uid: string,
+  routine: { id: string; name: string; plannedExercises: string[]; sequenceOrder?: number }
+) => {
+  const base = {
+    id: routine.id,
+    user_id: uid,
+    name: routine.name,
+    planned_exercises: routine.plannedExercises,
+  };
+  const withOrder =
+    typeof routine.sequenceOrder === 'number'
+      ? { ...base, sequence_order: routine.sequenceOrder }
+      : base;
+  const { error } = await supabase.from('routines').upsert(withOrder);
+  if (error) {
+    if (error.code === 'PGRST204' || error.message?.includes('sequence_order')) {
+      const { error: baseErr } = await supabase.from('routines').upsert(base);
+      if (baseErr) throw baseErr;
+    } else {
+      throw error;
+    }
+  }
+};
+
 // ── SUPABASE TABLE HELPERS ─────────────────────────────────────────────────
 export const syncRoutine = (routine: { id: string; name: string; plannedExercises: string[]; sequenceOrder?: number }) => {
   debounceSync(`routine:${routine.id}`, async () => {
     const uid = await getCachedUserId();
     if (!uid) return;
-    const base = {
-      id: routine.id,
+    await pushRoutineRecord(uid, routine);
+  }, 300, { type: 'routine', payload: routine });
+};
+
+export const syncWeeklySchedule = (schedule: WeeklySchedule) => {
+  debounceSync('weekly_schedule', async () => {
+    const uid = await getCachedUserId();
+    if (!uid) return;
+    const { error } = await supabase.from('weekly_schedules').upsert({
       user_id: uid,
-      name: routine.name,
-      planned_exercises: routine.plannedExercises,
-    };
-    const withOrder =
-      typeof routine.sequenceOrder === 'number'
-        ? { ...base, sequence_order: routine.sequenceOrder }
-        : base;
-    const { error } = await supabase.from('routines').upsert(withOrder);
-    if (error && (error.code === 'PGRST204' || error.message?.includes('sequence_order'))) {
-      await supabase.from('routines').upsert(base);
+      schedule,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) {
+      if (error.code === 'PGRST205' || error.code === '42P01') return;
+      throw error;
     }
-  }, 300);
+  }, 300, { type: 'weekly_schedule', payload: schedule });
+};
+
+export const syncCustomRemindersCloud = (reminders: CustomReminder[]) => {
+  debounceSync('custom_reminders', async () => {
+    const uid = await getCachedUserId();
+    if (!uid) return;
+    const { error } = await supabase.from('custom_reminders').upsert({
+      user_id: uid,
+      reminders,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) {
+      if (error.code === 'PGRST205' || error.code === '42P01') return;
+      throw error;
+    }
+  }, 400, { type: 'custom_reminders', payload: reminders });
 };
 
 export const syncDeleteRoutine = (routineId: string) => {
@@ -186,10 +303,11 @@ export const syncWeightLog = (date: string, weight: number, userGoals?: any) => 
   debounceSync(`weight:${date}`, async () => {
     const uid = await getCachedUserId();
     if (!uid) return;
-    await supabase.from('weight_logs').upsert(
+    const { error: wErr } = await supabase.from('weight_logs').upsert(
       { user_id: uid, date, weight },
       { onConflict: 'user_id,date' }
     );
+    if (wErr) throw wErr;
     if (userGoals) {
       const { error } = await supabase.from('user_goals').upsert(
         {
@@ -201,7 +319,7 @@ export const syncWeightLog = (date: string, weight: number, userGoals?: any) => 
       );
       if (error) console.warn('[Sync] user_goals upsert warning:', error.message);
     }
-  }, 400);
+  }, 400, { type: 'weight_log', payload: { date, weight, userGoals } });
 };
 
 export const syncDeleteWeightLog = (date: string) => {
@@ -224,8 +342,8 @@ export const syncUserGoals = (goals: any) => {
       },
       { onConflict: 'user_id' }
     );
-    if (error) console.warn('[Sync] user_goals upsert warning:', error.message);
-  }, 800);
+    if (error) throw error;
+  }, 800, { type: 'user_goals', payload: goals });
 };
 
 export const syncDeleteSession = (sessionId: string) => {
@@ -243,9 +361,70 @@ export const syncNutritionLog = (
   debounceSync(`nutrition:${date}`, async () => {
     const uid = await getCachedUserId();
     if (!uid) return;
-    await supabase.from('nutrition_logs').upsert(
+    const { error } = await supabase.from('nutrition_logs').upsert(
       { user_id: uid, date, ...log },
       { onConflict: 'user_id,date' }
     );
-  }, 600);
+    if (error) throw error;
+  }, 600, { type: 'nutrition_log', payload: { date, log } });
+};
+
+/**
+ * Replays any writes that failed while offline once connectivity and auth are back.
+ */
+export const flushPendingSyncQueue = async (): Promise<{
+  flushed: number;
+  remaining: number;
+}> => {
+  const uid = await getCachedUserId();
+  const queue = await loadQueue();
+  if (!uid || queue.length === 0) {
+    return { flushed: 0, remaining: queue.length };
+  }
+
+  let flushed = 0;
+  const stillPending: PendingSyncItem[] = [];
+
+  for (const item of queue) {
+    try {
+      if (item.type === 'routine') {
+        await pushRoutineRecord(uid, item.payload);
+      } else if (item.type === 'weekly_schedule') {
+        const { error } = await supabase.from('weekly_schedules').upsert({
+          user_id: uid,
+          schedule: item.payload,
+          updated_at: new Date().toISOString(),
+        });
+        if (error && error.code !== 'PGRST205' && error.code !== '42P01') throw error;
+      } else if (item.type === 'custom_reminders') {
+        const { error } = await supabase.from('custom_reminders').upsert({
+          user_id: uid,
+          reminders: item.payload,
+          updated_at: new Date().toISOString(),
+        });
+        if (error && error.code !== 'PGRST205' && error.code !== '42P01') throw error;
+      } else if (item.type === 'weight_log') {
+        const { error } = await supabase
+          .from('weight_logs')
+          .upsert({ user_id: uid, date: item.payload.date, weight: item.payload.weight }, { onConflict: 'user_id,date' });
+        if (error) throw error;
+      } else if (item.type === 'user_goals') {
+        const { error } = await supabase
+          .from('user_goals')
+          .upsert({ user_id: uid, ...pickUserGoalsColumns(item.payload), updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+        if (error) throw error;
+      } else if (item.type === 'nutrition_log') {
+        const { error } = await supabase
+          .from('nutrition_logs')
+          .upsert({ user_id: uid, date: item.payload.date, ...item.payload.log }, { onConflict: 'user_id,date' });
+        if (error) throw error;
+      }
+      flushed++;
+    } catch {
+      stillPending.push(item);
+    }
+  }
+
+  await saveQueue(stillPending);
+  return { flushed, remaining: stillPending.length };
 };

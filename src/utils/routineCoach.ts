@@ -1,5 +1,7 @@
 import { Routine, WorkoutDay } from './storage';
 import { getLocalDate } from './time';
+import type { WeeklySchedule } from './weeklySchedule';
+import { getWeekdayKey, normalizeWeeklySchedule } from './weeklySchedule';
 import { normalizeName, resolveId } from './exerciseDb';
 import {
   analyzeMuscleRecovery,
@@ -161,6 +163,7 @@ export const suggestNextWorkout = (params: {
   routines: Routine[];
   history: WorkoutDay[];
   restDays?: string[] | Record<string, boolean>;
+  weeklySchedule?: WeeklySchedule;
   now?: number;
   latestSleepHours?: number;
   latestFatigue?: number;
@@ -184,7 +187,40 @@ export const suggestNextWorkout = (params: {
     latestFatigue: params.latestFatigue,
   });
 
+  const todayStr = getLocalDate(new Date(now));
+  const todayWeekday = getWeekdayKey(new Date(now));
+  const todayPlan = normalizeWeeklySchedule(params.weeklySchedule)[todayWeekday];
+  const isScheduledRestToday = todayPlan.type === 'rest';
+  const restDayList = Array.isArray(params.restDays)
+    ? params.restDays
+    : Object.keys(params.restDays || {}).filter((k) => Boolean((params.restDays as Record<string, boolean>)[k]));
+  const isMarkedRestToday = restDayList.includes(todayStr);
+
   if (orderedRoutines.length === 0) {
+    if (isMarkedRestToday || isScheduledRestToday) {
+      return {
+        type: 'rest',
+        recommendedRoutine: null,
+        alternativeRoutines: [],
+        headline: 'Rest & Recovery Day',
+        badge: 'Scheduled Rest Day',
+        reasonSummary: isMarkedRestToday
+          ? 'Today is marked as a rest day.'
+          : 'Today is a rest day in your weekly schedule.',
+        details: [
+          isMarkedRestToday
+            ? 'This is a one-time rest day saved for today.'
+            : 'This rest day repeats every week until you change the schedule.',
+          'Create a routine whenever you are ready to add a planned training day.',
+        ],
+        muscleFocus: [],
+        daysSinceLastWorkout: null,
+        lastCompletedSessionName: null,
+        deloadReport,
+        muscleRecovery,
+        consecutiveTrainingDays: 0,
+      };
+    }
     return {
       type: 'create_routine',
       recommendedRoutine: null,
@@ -202,11 +238,6 @@ export const suggestNextWorkout = (params: {
     };
   }
 
-  const todayStr = getLocalDate(new Date(now));
-  const restDayList = Array.isArray(params.restDays)
-    ? params.restDays
-    : Object.keys(params.restDays || {}).filter((k) => Boolean((params.restDays as Record<string, boolean>)[k]));
-  const isMarkedRestToday = restDayList.includes(todayStr);
   const lastSession = completedHistory[completedHistory.length - 1] ?? null;
   const daysSinceLastWorkout = lastSession
     ? Math.max(0, Math.floor((now - lastSession.date) / 86400000))
@@ -240,16 +271,20 @@ export const suggestNextWorkout = (params: {
   });
 
   const cyclicEval = evaluations[cyclicIdx];
+  const scheduledRoutineEval = todayPlan.type === 'routine'
+    ? evaluations.find((evaluation) => evaluation.routine.id === todayPlan.routineId)
+    : undefined;
+  const plannedEval = scheduledRoutineEval ?? cyclicEval;
 
-  // Check if cyclic routine overlaps with <24h recently trained muscles AND another routine is clearly fresher
-  let selectedEval = cyclicEval;
+  // Use today's scheduled routine when available, then allow recovery needs to choose a fresher alternative.
+  let selectedEval = plannedEval;
   let swappedForRecovery = false;
   if (
-    cyclicEval.overlap.recentlyTrainedOverlap.length > 0 &&
+    plannedEval.overlap.recentlyTrainedOverlap.length > 0 &&
     orderedRoutines.length > 1
   ) {
     const fresherAlt = evaluations
-      .filter((e) => e.idx !== cyclicIdx && e.overlap.recentlyTrainedOverlap.length === 0)
+      .filter((e) => e.idx !== plannedEval.idx && e.overlap.recentlyTrainedOverlap.length === 0)
       .sort((a, b) => b.daysSinceThisRoutine - a.daysSinceThisRoutine)[0];
     if (fresherAlt) {
       selectedEval = fresherAlt;
@@ -266,6 +301,7 @@ export const suggestNextWorkout = (params: {
 
   const shouldRecommendRest =
     isMarkedRestToday ||
+    isScheduledRestToday ||
     trainedToday ||
     severeRecoveryStrain ||
     (orderedRoutines.length >= 2 &&
@@ -275,11 +311,14 @@ export const suggestNextWorkout = (params: {
   const alternativeRoutines: AlternativeRoutineOption[] = orderedRoutines
     .map((r) => {
       const ov = evaluations.find((e) => e.routine.id === r.id)!;
+      const isScheduledToday = scheduledRoutineEval?.routine.id === r.id;
       const isNextInOrder = r.id === cyclicRoutine.id;
       let note = '';
       if (ov.overlap.recentlyTrainedOverlap.length > 0) {
         const names = ov.overlap.recentlyTrainedOverlap.map((m) => MUSCLE_DISPLAY_NAMES[m]).join(', ');
         note = `${names} trained <24h ago`;
+      } else if (isScheduledToday) {
+        note = 'Planned for today';
       } else if (isNextInOrder) {
         note = 'Next in your split order';
       } else if (ov.daysSinceThisRoutine >= 99) {
@@ -306,17 +345,27 @@ export const suggestNextWorkout = (params: {
           : `${daysSinceLastWorkout} days ago`;
       details.push(`Last completed session: ${lastSession.name} (${gapText}).`);
     } else {
-      details.push('No prior completed workouts found — starting at routine #1 of your split.');
+      details.push(scheduledRoutineEval
+        ? `No prior completed workouts found — ${scheduledRoutineEval.routine.name} is on today's schedule.`
+        : 'No prior completed workouts found — starting at routine #1 of your split.');
+    }
+
+    if (isScheduledRestToday) {
+      details.push('Your weekly schedule marks today as a rest day.');
+    } else if (scheduledRoutineEval) {
+      details.push(`${scheduledRoutineEval.routine.name} is assigned to ${todayWeekday.charAt(0).toUpperCase() + todayWeekday.slice(1)} in your weekly schedule.`);
+    } else if (todayPlan.type === 'routine') {
+      details.push('The routine assigned to today is no longer available; falling back to your saved split order.');
     }
 
     if (swappedForRecovery) {
-      const overlapNames = cyclicEval.overlap.recentlyTrainedOverlap
+      const overlapNames = plannedEval.overlap.recentlyTrainedOverlap
         .map((m) => MUSCLE_DISPLAY_NAMES[m])
         .join(', ');
       details.push(
-        `Cyclic next routine (${cyclicRoutine.name}) overlaps with recently trained ${overlapNames}; rotating to ${targetEval.routine.name} gives those muscles extra recovery.`
+        `Planned routine (${plannedEval.routine.name}) overlaps with recently trained ${overlapNames}; suggesting ${targetEval.routine.name} gives those muscles more time before training them again.`
       );
-    } else if (lastRoutineIdx !== -1 && orderedRoutines.length > 1) {
+    } else if (!scheduledRoutineEval && lastRoutineIdx !== -1 && orderedRoutines.length > 1) {
       details.push(
         `Follows your saved sequence after ${orderedRoutines[lastRoutineIdx].name}.`
       );
@@ -351,6 +400,8 @@ export const suggestNextWorkout = (params: {
     const restReasons: string[] = [];
     if (isMarkedRestToday) {
       restReasons.push('Today is logged as a planned Rest Day.');
+    } else if (isScheduledRestToday) {
+      restReasons.push('Today is a rest day in your weekly schedule.');
     } else if (trainedToday && lastSession) {
       restReasons.push(`You already completed ${lastSession.name} today — recovery helps lock in that training stimulus.`);
     } else if (severeRecoveryStrain) {
@@ -370,7 +421,7 @@ export const suggestNextWorkout = (params: {
       type: 'rest',
       recommendedRoutine: selectedEval.routine,
       alternativeRoutines,
-      headline: isMarkedRestToday ? 'Rest & Recovery Day' : `Rest Day (Next up: ${selectedEval.routine.name})`,
+      headline: isMarkedRestToday || isScheduledRestToday ? 'Rest & Recovery Day' : `Rest Day (Next up: ${selectedEval.routine.name})`,
       badge: severeRecoveryStrain ? 'Recovery Priority' : 'Rest Recommended',
       reasonSummary: restReasons[0],
       details,
@@ -388,18 +439,21 @@ export const suggestNextWorkout = (params: {
   let badge = 'Up Next in Split';
   let reasonSummary = `Follows ${lastSession ? lastSession.name : 'your saved split order'} with primary muscles ready to train.`;
 
-  if (!lastSession) {
+  if (swappedForRecovery) {
+    badge = 'Smart Rotation';
+    reasonSummary = `${plannedEval.routine.name} is planned next, but its main muscles were trained within 24 hours. ${selectedEval.routine.name} gives them more recovery time.`;
+  } else if (scheduledRoutineEval) {
+    badge = 'Scheduled Today';
+    reasonSummary = `${selectedEval.routine.name} is assigned to today in your weekly schedule.`;
+  } else if (!lastSession) {
     badge = 'Start Here';
     reasonSummary = `Starting at routine #1 (${selectedEval.routine.name}) from your saved plan.`;
   } else if (daysSinceLastWorkout !== null && daysSinceLastWorkout >= 7) {
     badge = 'Ramp-In Session';
     reasonSummary = `${daysSinceLastWorkout} days since your last session (${lastSession.name}) — ease back in with ${selectedEval.routine.name} at controlled effort.`;
-  } else if (swappedForRecovery) {
-    badge = 'Smart Rotation';
-    reasonSummary = `Muscles for ${cyclicRoutine.name} were hit within 24h; ${selectedEval.routine.name} targets fresher muscle groups today.`;
   } else if (deloadReport.status === 'Consider Volume Trim' || deloadReport.status === 'Deload Recommended') {
     badge = 'Lighter Session Suggested';
-    reasonSummary = `${selectedEval.routine.name} is next in sequence, with a suggested 1-set trim or lighter effort due to recent fatigue/sleep signals.`;
+    reasonSummary = `${selectedEval.routine.name} is next in your plan, with a suggested 1-set trim or lighter effort due to recent fatigue/sleep signals.`;
   }
 
   return {

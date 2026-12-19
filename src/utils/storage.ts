@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { UserGoals } from './nutrition';
+import type { WeeklySchedule } from './weeklySchedule';
+import type { CustomReminder, WorkoutReminderPreferences } from './workoutReminders';
 import {
   EXERCISES,
   ExerciseInfo,
@@ -141,6 +143,9 @@ export interface AppState {
   currentDay: WorkoutDay;
   history: WorkoutDay[];
   routines: Routine[];
+  weeklySchedule?: WeeklySchedule;
+  workoutReminders?: WorkoutReminderPreferences;
+  customReminders?: CustomReminder[];
   customExercises: ExerciseInfo[];
   personalBests: PersonalBestsMap;
   baselinePersonalBests?: PersonalBestsMap;
@@ -344,6 +349,7 @@ export const loadAppState = async (): Promise<AppState | null> => {
 
     // Defensive Hydration Patch
     if (!activeState.routines) activeState.routines = [];
+    if (!activeState.customReminders) activeState.customReminders = [];
     if (!activeState.customExercises) activeState.customExercises = [];
     if (!activeState.personalBests) activeState.personalBests = {};
 

@@ -1,10 +1,10 @@
-import React, { useMemo } from 'react';
-import { View, StyleSheet, ViewStyle } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, StyleSheet, ViewStyle, TouchableOpacity } from 'react-native';
 import AppleText from './ui/AppleText';
 import { Colors, Shadows } from '../theme';
 import { WorkoutDay } from '../utils/storage';
 import { getLocalDate } from '../utils/time';
-import { Flame, Calendar, Trophy } from 'lucide-react-native';
+import { Flame, Calendar, Trophy, ChevronDown, ChevronUp } from 'lucide-react-native';
 
 interface Props {
   workoutHistory: WorkoutDay[];
@@ -14,6 +14,7 @@ interface Props {
 const DAYS_HEADER = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 export const StreakCalendar: React.FC<Props> = ({ workoutHistory = [], style }) => {
+  const [expanded, setExpanded] = useState(false);
   const { weeks, currentStreak, monthCount } = useMemo(() => {
     // Collect unique set of YYYY-MM-DD local workout dates
     const workoutDates = new Set<string>();
@@ -119,9 +120,9 @@ export const StreakCalendar: React.FC<Props> = ({ workoutHistory = [], style }) 
         ))}
       </View>
 
-      {/* Grid: 10 rows (weeks), 7 columns (days) */}
+      {/* Keep the current week visible; expand for the full 10-week activity view. */}
       <View style={styles.grid}>
-        {weeks.map((week, wIdx) => (
+        {(expanded ? weeks : weeks.slice(-1)).map((week, wIdx) => (
           <View key={wIdx} style={styles.weekRow}>
             {week.map((day, dIdx) => (
               <View
@@ -136,6 +137,23 @@ export const StreakCalendar: React.FC<Props> = ({ workoutHistory = [], style }) 
           </View>
         ))}
       </View>
+
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={expanded ? 'Hide earlier workout weeks' : 'Show the previous nine workout weeks'}
+        style={styles.expandButton}
+        onPress={() => setExpanded((value) => !value)}
+        activeOpacity={0.7}
+      >
+        <AppleText style={styles.expandText}>
+          {expanded ? 'Hide earlier weeks' : 'Show 9 earlier weeks'}
+        </AppleText>
+        {expanded ? (
+          <ChevronUp size={14} color={Colors.primary} />
+        ) : (
+          <ChevronDown size={14} color={Colors.primary} />
+        )}
+      </TouchableOpacity>
 
       {/* Summary Footer */}
       <View style={styles.footer}>
@@ -216,6 +234,19 @@ const styles = StyleSheet.create({ // @allow-raw-styles
   },
   grid: {
     gap: 4,
+  },
+  expandButton: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 32,
+    marginTop: 4,
+  },
+  expandText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.primary,
   },
   weekRow: {
     flexDirection: 'row',

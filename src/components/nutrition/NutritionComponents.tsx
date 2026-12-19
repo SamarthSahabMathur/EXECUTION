@@ -85,8 +85,10 @@ export const QuickCard = ({ icon, iconBg, label, sub, onPress }: {
 }) => (
   <Pressable style={({ pressed }) => [n.quickCard, pressed && { opacity: 0.65 }]} onPress={onPress}>
     <View style={[n.quickIcon, { backgroundColor: iconBg }]}>{icon}</View>
-    <AppleText style={n.quickLabel}>{label}</AppleText>
-    <AppleText style={n.quickSub}>{sub}</AppleText>
+    <View style={n.quickTextWrap}>
+      <AppleText style={n.quickLabel}>{label}</AppleText>
+      <AppleText style={n.quickSub}>{sub}</AppleText>
+    </View>
   </Pressable>
 );
 
@@ -103,12 +105,12 @@ const n = StyleSheet.create({ // @allow-raw-styles
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 18,
-    paddingVertical: 16,
-    gap: 14,
+    paddingVertical: 12,
+    gap: 12,
   },
   macroIcon: {
-    width: 40,
-    height: 40,
+    width: 34,
+    height: 34,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
@@ -119,7 +121,7 @@ const n = StyleSheet.create({ // @allow-raw-styles
   macroLabel: { fontSize: 13, color: '#8E8E93', fontWeight: '600' },
   remainingText: { fontSize: 12, color: Colors.textSecondary, fontWeight: '600' },
   macroValueRow: { flexDirection: 'row', alignItems: 'baseline', marginBottom: 8 },
-  macroValue: { fontSize: 22, fontWeight: '700', color: '#000' },
+  macroValue: { fontSize: 20, fontWeight: '700', color: '#000' },
   macroTarget: { fontSize: 14, color: '#8E8E93' },
   macroPct: { fontSize: 13, fontWeight: '700' },
   trackBg: { height: 5, backgroundColor: '#F0F0F5', borderRadius: 3, overflow: 'hidden' },
@@ -141,12 +143,16 @@ const n = StyleSheet.create({ // @allow-raw-styles
   miniFill: { height: 4, borderRadius: 2 },
 
   quickCard: {
-    width: '30%',
-    minWidth: 100,
+    width: 148,
+    minWidth: 140,
     backgroundColor: '#FFF',
-    borderRadius: 14,
-    padding: 12,
-    margin: 4,
+    borderRadius: 13,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    marginRight: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     ...Platform.select({
       ios: { shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
       android: { elevation: 1 },
@@ -159,10 +165,11 @@ const n = StyleSheet.create({ // @allow-raw-styles
     borderRadius: 9,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 0,
   },
-  quickLabel: { fontSize: 13, fontWeight: '700', color: '#000', marginBottom: 2 },
-  quickSub: { fontSize: 11, color: '#8E8E93' },
+  quickTextWrap: { flex: 1, minWidth: 0 },
+  quickLabel: { fontSize: 12, fontWeight: '700', color: '#000', marginBottom: 2 },
+  quickSub: { fontSize: 10, color: '#8E8E93' },
 
   trendCard: {
     flex: 1,

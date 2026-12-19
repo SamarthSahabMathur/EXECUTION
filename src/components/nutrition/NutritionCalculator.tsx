@@ -70,6 +70,7 @@ const PREP_BADGE_COLORS: Record<string, { bg: string; text: string }> = {
 export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<FoodCategory | 'All'>('All');
+  const [showCategories, setShowCategories] = useState(false);
   const [customFoods, setCustomFoods] = useState<FoodItem[]>([]);
   const [mealPresets, setMealPresets] = useState<MealPreset[]>([]);
   const [entries, setEntries] = useState<CalculatorEntry[]>([]);
@@ -100,10 +101,10 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
 
   const allFoods = useMemo(() => [...customFoods, ...INDIAN_FOODS_DB], [customFoods]);
 
-  const visibleFoods = useMemo(
-    () => filterFoods(allFoods, search, selectedCategory),
-    [allFoods, search, selectedCategory]
-  );
+  const visibleFoods = useMemo(() => {
+    if (!search.trim() && selectedCategory === 'All') return [];
+    return filterFoods(allFoods, search, selectedCategory);
+  }, [allFoods, search, selectedCategory]);
 
   const totals = useMemo(() => calculateMealTotals(entries), [entries]);
 
@@ -345,7 +346,7 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
       ) : null}
 
       {/* Active Meal Builder */}
-      <View style={c.card}>
+      {entries.length > 0 ? <View style={c.card}>
         <View style={c.mealHead}>
           <AppleText style={c.cardTitle}>
             Current Meal ({entries.length} {entries.length === 1 ? 'item' : 'items'})
@@ -379,11 +380,7 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
           </View>
         ) : null}
 
-        {entries.length === 0 ? (
-          <AppleText style={c.emptyHint}>
-            Search and add foods below to calculate combined calories, protein, carbs, and fat.
-          </AppleText>
-        ) : (
+        {(
           <>
             {entries.map((entry, idx) => {
               const itemMacros = calculateFoodMacros(entry.food, entry.quantity);
@@ -466,7 +463,7 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
             </View>
           </>
         )}
-      </View>
+      </View> : null}
 
       {/* Food Search & Catalog */}
       <View style={c.card}>
@@ -484,28 +481,40 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
               <X size={16} color="#8E8E93" />
             </TouchableOpacity>
           ) : null}
+          <TouchableOpacity
+            style={c.categoryToggle}
+            onPress={() => setShowCategories((value) => !value)}
+            accessibilityRole="button"
+            accessibilityLabel={showCategories ? 'Hide food categories' : 'Browse food categories'}
+          >
+            <AppleText style={c.categoryToggleText}>
+              {selectedCategory === 'All' ? 'Categories' : selectedCategory} {showCategories ? '⌃' : '⌄'}
+            </AppleText>
+          </TouchableOpacity>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={c.catRow}
-        >
-          {(['All', ...FOOD_CATEGORIES] as const).map((cat) => {
-            const active = selectedCategory === cat;
-            return (
-              <TouchableOpacity
-                key={cat}
-                style={[c.catPill, active && c.catPillActive]}
-                onPress={() => setSelectedCategory(cat)}
-              >
-                <AppleText style={[c.catTxt, active && c.catTxtActive]}>{cat}</AppleText>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {showCategories ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={c.catRow}
+          >
+            {(['All', ...FOOD_CATEGORIES] as const).map((cat) => {
+              const active = selectedCategory === cat;
+              return (
+                <TouchableOpacity
+                  key={cat}
+                  style={[c.catPill, active && c.catPillActive]}
+                  onPress={() => setSelectedCategory(cat)}
+                >
+                  <AppleText style={[c.catTxt, active && c.catTxtActive]}>{cat}</AppleText>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        ) : null}
 
-        <TouchableOpacity
+        {(search.trim().length > 0 || selectedCategory !== 'All') ? <TouchableOpacity
           style={c.disclaimerBox}
           onPress={() => setShowFullNotice((v) => !v)}
           activeOpacity={0.75}
@@ -523,23 +532,29 @@ export const NutritionCalculator: React.FC<Props> = ({ onLogTotalToToday }) => {
               {NUTRITION_TRANSPARENCY_DISCLAIMER}
             </AppleText>
           ) : null}
-        </TouchableOpacity>
+        </TouchableOpacity> : null}
 
         <View style={c.catalogList}>
           {visibleFoods.length === 0 ? (
             <View style={c.emptySearch}>
-              <AppleText style={c.emptyHint}>No matching foods found.</AppleText>
-              <TouchableOpacity
-                onPress={() => {
-                  setEditingCustomFood(null);
-                  setCustomModalVisible(true);
-                }}
-                style={{ marginTop: 8 }}
-              >
-                <AppleText style={{ color: Colors.primary, fontWeight: '600', fontSize: 13 }}>
-                  + Add Custom Food
-                </AppleText>
-              </TouchableOpacity>
+              <AppleText style={c.emptyHint}>
+                {search.trim() || selectedCategory !== 'All'
+                  ? 'No matching foods found.'
+                  : 'Search for a food or choose a category to browse.'}
+              </AppleText>
+              {search.trim().length > 0 ? (
+                <TouchableOpacity
+                  onPress={() => {
+                    setEditingCustomFood(null);
+                    setCustomModalVisible(true);
+                  }}
+                  style={{ marginTop: 8 }}
+                >
+                  <AppleText style={{ color: Colors.primary, fontWeight: '600', fontSize: 13 }}>
+                    + Add Custom Food
+                  </AppleText>
+                </TouchableOpacity>
+              ) : null}
             </View>
           ) : (
             visibleFoods.map((food, idx) => {
@@ -762,6 +777,14 @@ const c = StyleSheet.create({ // @allow-raw-styles
     marginBottom: 10,
   },
   searchInput: { flex: 1, fontSize: 14, color: Colors.textPrimary, paddingVertical: 0 },
+  categoryToggle: {
+    minHeight: 30,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    backgroundColor: '#E7E8EE',
+  },
+  categoryToggleText: { color: Colors.textSecondary, fontSize: 11, fontWeight: '600' },
   catRow: { gap: 8, paddingBottom: 10 },
   catPill: {
     paddingHorizontal: 12,
@@ -774,7 +797,7 @@ const c = StyleSheet.create({ // @allow-raw-styles
   catTxtActive: { color: '#FFF' },
 
   catalogList: { marginTop: 4 },
-  emptySearch: { alignItems: 'center', paddingVertical: 20 },
+  emptySearch: { alignItems: 'center', paddingVertical: 12 },
   foodRow: {
     flexDirection: 'row',
     alignItems: 'center',
