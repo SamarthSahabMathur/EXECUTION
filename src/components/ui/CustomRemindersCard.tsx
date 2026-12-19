@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Modal,
   Platform,
+  ScrollView,
   Switch,
   TextInput,
   TouchableOpacity,
@@ -196,11 +197,17 @@ const CustomRemindersCard: React.FC<Props> = ({
       <Modal
         visible={showModal}
         transparent
+        statusBarTranslucent
         animationType="fade"
         onRequestClose={() => setShowModal(false)}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+              keyboardShouldPersistTaps="handled"
+            >
             <AppleText style={styles.modalTitle}>New Custom Notification</AppleText>
 
             <AppleText style={styles.inputLabel}>REMIND ME TO</AppleText>
@@ -292,6 +299,7 @@ const CustomRemindersCard: React.FC<Props> = ({
                 <AppleText style={styles.saveTxt}>{isSaving ? 'Saving…' : 'Save Reminder'}</AppleText>
               </TouchableOpacity>
             </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -413,6 +421,7 @@ const styles = StyleSheet.create({ // @allow-raw-styles
   modalCard: {
     width: '100%',
     maxWidth: 400,
+    maxHeight: '88%',
     backgroundColor: '#FFF',
     borderRadius: 20,
     padding: 18,

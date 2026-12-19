@@ -147,6 +147,7 @@ import SortableExerciseList from './src/components/ui/SortableExerciseList';
 import RecompPlanScreen from './src/components/RecompPlanScreen';
 import WorkoutSummaryScreen from './src/components/WorkoutSummaryScreen';
 import FatigueInputModal from './src/components/ui/FatigueInputModal';
+import CustomRemindersCard from './src/components/ui/CustomRemindersCard';
 import ExerciseSearchModal from './src/components/ExerciseSearchModal';
 import WeightLogScreen from './src/components/WeightLogScreen';
 import StreakCalendar from './src/components/StreakCalendar';
@@ -2403,6 +2404,16 @@ function ExecutionApp() {
             </AppleCard>
 
             <AppleText variant="caption" style={{ fontWeight: '800', color: Colors.textSecondary, letterSpacing: 1, marginTop: 8, marginBottom: 2 }}>
+              CUSTOM NOTIFICATIONS & REMINDERS
+            </AppleText>
+            <CustomRemindersCard
+              reminders={state.customReminders || []}
+              onAddReminder={handleAddCustomReminder}
+              onToggleReminder={handleToggleCustomReminder}
+              onDeleteReminder={handleDeleteCustomReminder}
+            />
+
+            <AppleText variant="caption" style={{ fontWeight: '800', color: Colors.textSecondary, letterSpacing: 1, marginTop: 4, marginBottom: 2 }}>
               CLOUD SYNC & BACKUP
             </AppleText>
             <AppleCard style={{ marginTop: 0 }}>
