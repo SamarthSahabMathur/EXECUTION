@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -9,7 +10,7 @@ import {
   View,
   StyleSheet,
 } from 'react-native';
-import { Bell, Plus, Trash2 } from 'lucide-react-native';
+import { Bell, BellRing, Plus, Trash2 } from 'lucide-react-native';
 import AppleText from './AppleText';
 import ManualTimePicker from './ManualTimePicker';
 import { Colors, Shadows } from '../../theme';
@@ -18,6 +19,9 @@ import {
   CustomReminder,
   describeCustomReminder,
   formatReminderTime12h,
+  getReminderPermissionStatus,
+  requestWorkoutReminderPermission,
+  sendTestReminderNotification,
 } from '../../utils/workoutReminders';
 import { WEEKDAYS, WeekdayKey } from '../../utils/weeklySchedule';
 
@@ -43,6 +47,22 @@ const CustomRemindersCard: React.FC<Props> = ({
   const [selectedDays, setSelectedDays] = useState<WeekdayKey[]>(['monday', 'wednesday', 'friday']);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
+  const [permState, setPermState] = useState<{ granted: boolean; canAskAgain: boolean }>({
+    granted: true,
+    canAskAgain: true,
+  });
+
+  const refreshPermissionStatus = () => {
+    if (Platform.OS === 'web') return;
+    getReminderPermissionStatus()
+      .then((res) => setPermState({ granted: res.granted, canAskAgain: res.canAskAgain }))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    refreshPermissionStatus();
+  }, [reminders.length]);
 
   const toggleDay = (day: WeekdayKey) => {
     setSelectedDays((prev) =>
@@ -109,18 +129,67 @@ const CustomRemindersCard: React.FC<Props> = ({
             Set daily, weekday, or one-time notifications — or use Voice (“Remind me to take creatine at 9 pm”).
           </AppleText>
         </View>
-        <TouchableOpacity
-          onPress={() => {
-            setErrorMsg('');
-            setShowModal(true);
-          }}
-          style={styles.addBtn}
-          activeOpacity={0.8}
-        >
-          <Plus size={14} color="#FFF" />
-          <AppleText style={styles.addBtnTxt}>Add</AppleText>
-        </TouchableOpacity>
+        <View style={styles.headerActions}>
+          {Platform.OS !== 'web' ? (
+            <TouchableOpacity
+              onPress={async () => {
+                setErrorMsg('');
+                setStatusMsg('');
+                const res = await sendTestReminderNotification();
+                refreshPermissionStatus();
+                if (res.ok) {
+                  setStatusMsg('Test notification scheduled — check your phone banner in 3 seconds.');
+                } else {
+                  setErrorMsg(res.error || 'Could not send test notification.');
+                }
+              }}
+              style={styles.testBtn}
+              activeOpacity={0.8}
+            >
+              <BellRing size={13} color={Colors.primary} />
+              <AppleText style={styles.testBtnTxt}>Test</AppleText>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity
+            onPress={() => {
+              setErrorMsg('');
+              setStatusMsg('');
+              setShowModal(true);
+            }}
+            style={styles.addBtn}
+            activeOpacity={0.8}
+          >
+            <Plus size={14} color="#FFF" />
+            <AppleText style={styles.addBtnTxt}>Add</AppleText>
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {Platform.OS !== 'web' && !permState.granted ? (
+        <View style={styles.permBanner}>
+          <View style={{ flex: 1 }}>
+            <AppleText style={styles.permBannerTitle}>Notifications are turned off</AppleText>
+            <AppleText style={styles.permBannerSub}>
+              Allow notifications so reminders ring and appear on your phone.
+            </AppleText>
+          </View>
+          <TouchableOpacity
+            style={styles.permBannerBtn}
+            onPress={async () => {
+              const ok = await requestWorkoutReminderPermission();
+              refreshPermissionStatus();
+              if (!ok) {
+                Linking.openSettings().catch(() => {});
+              }
+            }}
+            activeOpacity={0.8}
+          >
+            <AppleText style={styles.permBannerBtnTxt}>
+              {permState.canAskAgain ? 'Allow' : 'Settings'}
+            </AppleText>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Quick Presets */}
       <View style={styles.presetWrap}>
@@ -186,6 +255,7 @@ const CustomRemindersCard: React.FC<Props> = ({
           Saved to your profile — scheduled device notifications trigger on the Android/iOS app.
         </AppleText>
       ) : null}
+      {statusMsg ? <AppleText style={styles.statusTxt}>{statusMsg}</AppleText> : null}
       {errorMsg ? <AppleText style={styles.errorTxt}>{errorMsg}</AppleText> : null}
 
       {/* Create Custom Reminder Modal */}
@@ -327,6 +397,65 @@ const styles = StyleSheet.create({ // @allow-raw-styles
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  testBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  testBtnTxt: {
+    color: Colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  permBanner: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  permBannerTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#9A3412',
+  },
+  permBannerSub: {
+    fontSize: 11.5,
+    color: '#B45309',
+    marginTop: 1,
+  },
+  permBannerBtn: {
+    backgroundColor: '#EA580C',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  permBannerBtnTxt: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  statusTxt: {
+    marginTop: 8,
+    fontSize: 12,
+    color: '#248A3D',
+    fontWeight: '600',
   },
   addBtnTxt: {
     color: '#FFF',

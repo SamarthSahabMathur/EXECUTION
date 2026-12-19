@@ -25,11 +25,11 @@ export const DEFAULT_WORKOUT_REMINDERS: WorkoutReminderPreferences = {
 };
 
 const REMINDER_TAG = 'weekly-workout-reminder';
-const REMINDER_CHANNEL = 'workout-reminders';
+const REMINDER_CHANNEL = 'workout-reminders-v2';
 const CUSTOM_REMINDER_TAG = 'custom-user-reminder';
-const CUSTOM_REMINDER_CHANNEL = 'custom-reminders';
+const CUSTOM_REMINDER_CHANNEL = 'custom-reminders-v2';
 const REST_TIMER_TAG = 'active-rest-timer';
-const REST_TIMER_CHANNEL = 'rest-timers';
+const REST_TIMER_CHANNEL = 'rest-timers-v2';
 let reminderSyncQueue: Promise<void> = Promise.resolve();
 
 type ReminderRoutine = { id: string; name: string };
@@ -44,21 +44,55 @@ const ensureNotificationHandler = () => {
   });
 };
 
+if (Platform.OS !== 'web') {
+  ensureNotificationHandler();
+}
+
+const ensureAndroidChannels = async () => {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
+    name: 'Workout reminders',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'default',
+    enableVibrate: true,
+    vibrationPattern: [0, 250, 150, 250],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+  });
+  await Notifications.setNotificationChannelAsync(CUSTOM_REMINDER_CHANNEL, {
+    name: 'Custom reminders',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'default',
+    enableVibrate: true,
+    vibrationPattern: [0, 250, 150, 250],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+  });
+};
+
+export const getReminderPermissionStatus = async (): Promise<{
+  granted: boolean;
+  canAskAgain: boolean;
+  scheduledCount: number;
+}> => {
+  if (Platform.OS === 'web') {
+    return { granted: false, canAskAgain: false, scheduledCount: 0 };
+  }
+  try {
+    const perm = await Notifications.getPermissionsAsync();
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    return {
+      granted: perm.status === 'granted',
+      canAskAgain: perm.canAskAgain ?? true,
+      scheduledCount: scheduled.length,
+    };
+  } catch {
+    return { granted: false, canAskAgain: true, scheduledCount: 0 };
+  }
+};
+
 export const requestWorkoutReminderPermission = async (): Promise<boolean> => {
   if (Platform.OS === 'web') return false;
 
-  if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
-      name: 'Workout reminders',
-      importance: Notifications.AndroidImportance.DEFAULT,
-      vibrationPattern: [0, 180],
-    });
-    await Notifications.setNotificationChannelAsync(CUSTOM_REMINDER_CHANNEL, {
-      name: 'Custom reminders',
-      importance: Notifications.AndroidImportance.DEFAULT,
-      vibrationPattern: [0, 180],
-    });
-  }
+  await ensureAndroidChannels();
 
   const existing = await Notifications.getPermissionsAsync();
   const permission = existing.status === 'granted'
@@ -69,6 +103,44 @@ export const requestWorkoutReminderPermission = async (): Promise<boolean> => {
 
   ensureNotificationHandler();
   return true;
+};
+
+export const sendTestReminderNotification = async (): Promise<{
+  ok: boolean;
+  error?: string;
+}> => {
+  if (Platform.OS === 'web') {
+    return { ok: false, error: 'Device notifications only fire on Android or iOS.' };
+  }
+  try {
+    const granted = await requestWorkoutReminderPermission();
+    if (!granted) {
+      return {
+        ok: false,
+        error: 'Notification permission is off. Enable notifications in phone Settings.',
+      };
+    }
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: 'Execution · Notifications Working',
+        body: 'Your custom and workout reminders are active and ready.',
+        sound: true,
+        priority: Notifications.AndroidNotificationPriority.MAX,
+        data: { tag: CUSTOM_REMINDER_TAG, test: true },
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.DATE,
+        date: new Date(Date.now() + 3000),
+        channelId: CUSTOM_REMINDER_CHANNEL,
+      },
+    });
+    return { ok: true };
+  } catch (e: any) {
+    return {
+      ok: false,
+      error: e?.message || 'Could not schedule test notification.',
+    };
+  }
 };
 
 export const syncWorkoutReminders = (
@@ -95,13 +167,7 @@ export const syncWorkoutReminders = (
     if (permission.status !== 'granted') return;
 
     ensureNotificationHandler();
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
-        name: 'Workout reminders',
-        importance: Notifications.AndroidImportance.DEFAULT,
-        vibrationPattern: [0, 180],
-      });
-    }
+    await ensureAndroidChannels();
 
     const schedule = normalizeWeeklySchedule(weeklySchedule);
     const routineById = new Map(routines.map((routine) => [routine.id, routine]));
@@ -119,6 +185,8 @@ export const syncWorkoutReminders = (
         content: {
           title: `Workout reminder · ${routine.name}`,
           body: `${routine.name} is on your training schedule for today.`,
+          sound: true,
+          priority: Notifications.AndroidNotificationPriority.MAX,
           data: { tag: REMINDER_TAG, routineId: routine.id },
         },
         trigger: {
@@ -161,13 +229,7 @@ export const syncCustomReminders = (
     if (permission.status !== 'granted') return;
 
     ensureNotificationHandler();
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync(CUSTOM_REMINDER_CHANNEL, {
-        name: 'Custom reminders',
-        importance: Notifications.AndroidImportance.DEFAULT,
-        vibrationPattern: [0, 180],
-      });
-    }
+    await ensureAndroidChannels();
 
     const nowMs = Date.now();
     for (const reminder of active) {
@@ -178,12 +240,12 @@ export const syncCustomReminders = (
 
       if (reminder.repeatType === 'once') {
         let targetDate: Date;
-        if (typeof reminder.fireAtMs === 'number' && reminder.fireAtMs > nowMs + 5000) {
+        if (typeof reminder.fireAtMs === 'number' && reminder.fireAtMs > nowMs + 1000) {
           targetDate = new Date(reminder.fireAtMs);
         } else {
           targetDate = new Date();
           targetDate.setHours(hour, minute, 0, 0);
-          if (targetDate.getTime() <= nowMs + 5000) {
+          if (targetDate.getTime() <= nowMs) {
             targetDate.setDate(targetDate.getDate() + 1);
           }
         }
@@ -191,6 +253,8 @@ export const syncCustomReminders = (
           content: {
             title,
             body,
+            sound: true,
+            priority: Notifications.AndroidNotificationPriority.MAX,
             data: { tag: CUSTOM_REMINDER_TAG, customReminderId: reminder.id },
           },
           trigger: {
@@ -211,6 +275,8 @@ export const syncCustomReminders = (
             content: {
               title,
               body,
+              sound: true,
+              priority: Notifications.AndroidNotificationPriority.MAX,
               data: { tag: CUSTOM_REMINDER_TAG, customReminderId: reminder.id },
             },
             trigger: {
@@ -227,6 +293,8 @@ export const syncCustomReminders = (
           content: {
             title,
             body,
+            sound: true,
+            priority: Notifications.AndroidNotificationPriority.MAX,
             data: { tag: CUSTOM_REMINDER_TAG, customReminderId: reminder.id },
           },
           trigger: {
@@ -264,6 +332,8 @@ export const scheduleRestTimerAlert = async (
       await Notifications.setNotificationChannelAsync(REST_TIMER_CHANNEL, {
         name: 'Rest timer alerts',
         importance: Notifications.AndroidImportance.HIGH,
+        sound: 'default',
+        enableVibrate: true,
         vibrationPattern: [0, 350, 150, 350],
       });
     }
@@ -272,6 +342,8 @@ export const scheduleRestTimerAlert = async (
       content: {
         title: `Rest done · ${exerciseName || 'Next set'}`,
         body: 'Rest period complete — ready for your next working set.',
+        sound: true,
+        priority: Notifications.AndroidNotificationPriority.MAX,
         data: { tag: REST_TIMER_TAG },
       },
       trigger: {

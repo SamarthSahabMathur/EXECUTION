@@ -852,6 +852,9 @@ function ExecutionApp() {
             setPendingSyncCount(res.remaining);
           })
           .catch(() => {});
+        const latest = stateRef.current;
+        syncWorkoutReminders(latest.workoutReminders, latest.weeklySchedule, latest.routines).catch(() => {});
+        syncCustomReminders(latest.customReminders).catch(() => {});
       }
     });
     return () => sub.remove();
