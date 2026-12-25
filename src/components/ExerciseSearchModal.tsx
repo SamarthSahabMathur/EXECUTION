@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import {
-  Modal,
+  BackHandler,
   View,
   StyleSheet,
   TextInput,
@@ -8,7 +8,6 @@ import {
   FlatList,
   Platform,
   KeyboardAvoidingView,
-  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -35,7 +34,15 @@ export const ExerciseSearchModal: React.FC<Props> = ({
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+
+  useEffect(() => {
+    if (!visible || Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
 
   const filteredExercises = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -111,29 +118,21 @@ export const ExerciseSearchModal: React.FC<Props> = ({
     [excludeIds, handleSelect]
   );
 
+  if (!visible) return null;
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={onClose}
+    <View
+      style={[
+        styles.container,
+        {
+          paddingBottom: insets.bottom,
+        },
+      ]}
     >
-      <View
-        style={[
-          styles.container,
-          {
-            width,
-            height: '100%',
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom,
-          },
-        ]}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.flex}
-        >
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerSpacer} />
@@ -211,8 +210,7 @@ export const ExerciseSearchModal: React.FC<Props> = ({
             }
           />
         </KeyboardAvoidingView>
-      </View>
-    </Modal>
+    </View>
   );
 };
 
@@ -220,7 +218,9 @@ export default ExerciseSearchModal;
 
 const styles = StyleSheet.create({ // @allow-raw-styles
   container: {
-    flex: 1,
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 9999,
+    elevation: 24,
     backgroundColor: '#F2F2F7',
   },
   flex: {

@@ -1,13 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Modal,
+  BackHandler,
   View,
   StyleSheet,
   TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
-  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppleText from './ui/AppleText';
@@ -30,7 +29,15 @@ export const AuthModal: React.FC<Props> = ({ visible, onClose, onAuthSuccess }) 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+
+  useEffect(() => {
+    if (!visible || Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
 
   const handleSubmit = async () => {
     const cleanEmail = email.trim();
@@ -75,20 +82,18 @@ export const AuthModal: React.FC<Props> = ({ visible, onClose, onAuthSuccess }) 
     }
   };
 
+  if (!visible) return null;
+
   return (
-    <Modal visible={visible} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose}>
-      <View
-        style={[
-          st.safe,
-          {
-            width,
-            height: '100%',
-            paddingTop: insets.top,
-            paddingBottom: insets.bottom,
-          },
-        ]}
-      >
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={st.flex}>
+    <View
+      style={[
+        st.safe,
+        {
+          paddingBottom: insets.bottom,
+        },
+      ]}
+    >
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={st.flex}>
           <View style={st.header}>
             <AppleText style={st.title}>
               {mode === 'signin' ? 'Sign In for Cloud Sync' : 'Create Cloud Account'}
@@ -154,13 +159,17 @@ export const AuthModal: React.FC<Props> = ({ visible, onClose, onAuthSuccess }) 
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
-      </View>
-    </Modal>
+    </View>
   );
 };
 
 const st = StyleSheet.create({ // @allow-raw-styles
-  safe: { flex: 1, backgroundColor: '#F2F2F7' },
+  safe: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 9999,
+    elevation: 24,
+    backgroundColor: '#F2F2F7',
+  },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',
