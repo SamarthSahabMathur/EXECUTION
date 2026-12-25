@@ -1666,7 +1666,12 @@ function ExecutionApp() {
                   restDays: { ...(p.restDays || {}), [todayKey]: !p.restDays?.[todayKey] },
                 }))
               }
-              onOpenRoutines={() => setView('ROUTINE_BUILDER')}
+              onOpenRoutines={() => {
+                setEditingRoutineId(null);
+                setRoutineName('');
+                setEditingRoutineExercises([]);
+                setView('ROUTINE_BUILDER');
+              }}
               onStartRoutine={(routine) => {
                 setPendingStart({ name: routine.name, routine });
                 setShowFatigueModal(true);
@@ -1799,7 +1804,12 @@ function ExecutionApp() {
                 }, 'Delete')}
               />
             ))}
-          <NewRoutineCard onPress={() => setView('ROUTINE_BUILDER')} />
+          <NewRoutineCard onPress={() => {
+            setEditingRoutineId(null);
+            setRoutineName('');
+            setEditingRoutineExercises([]);
+            setView('ROUTINE_BUILDER');
+          }} />
         </View>
         </>}
 
@@ -2049,7 +2059,7 @@ function ExecutionApp() {
 
         <TouchableOpacity 
            activeOpacity={0.8}
-           onPress={() => setView('ADD_EXERCISE')}
+           onPress={() => setShowExerciseSearch(true)}
            style={styles.addExerciseMain}
         >
            <AppleText style={styles.addExerciseTxt}>+ ADD EXERCISE</AppleText>
@@ -3211,31 +3221,6 @@ function ExecutionApp() {
           )}
 
           {view === 'ACTIVE' && renderActiveWorkout()}
-          {view === 'ADD_EXERCISE' && (
-             <ExerciseSearchModal
-                visible={true}
-                onClose={goBack}
-                excludeIds={state.currentDay.exercises.map(e => e.id)}
-                onSelect={(ex) => {
-                   setState(p => ({
-                      ...p,
-                      baselinePersonalBests: p.baselinePersonalBests ?? snapshotPersonalBests(p.personalBests),
-                      currentDay: {
-                         ...p.currentDay,
-                         exercises: [
-                            ...p.currentDay.exercises,
-                            {
-                               id: ex.id,
-                               name: ex.name,
-                               sets: [{ id: generateUUID(), weight: 0, reps: 0, type: 'N', completed: false }],
-                               restTime: ex.defaultRestTime || ex.restTime || 90,
-                            }
-                         ]
-                      }
-                   }));
-                }}
-             />
-          )}
           {view === 'ROUTINE_BUILDER' && (
              <RoutineBuilder 
                 routineName={routineName}
@@ -3466,6 +3451,31 @@ function ExecutionApp() {
             setShowFatigueModal(false);
             setPendingStart(null);
             setView('ACTIVE');
+          }}
+        />
+      ) : null}
+      {showExerciseSearch ? (
+        <ExerciseSearchModal
+          visible={showExerciseSearch}
+          onClose={() => setShowExerciseSearch(false)}
+          excludeIds={state.currentDay.exercises.map(e => e.id)}
+          onSelect={(ex) => {
+            setState(p => ({
+              ...p,
+              baselinePersonalBests: p.baselinePersonalBests ?? snapshotPersonalBests(p.personalBests),
+              currentDay: {
+                ...p.currentDay,
+                exercises: [
+                  ...p.currentDay.exercises,
+                  {
+                    id: ex.id,
+                    name: ex.name,
+                    sets: [{ id: generateUUID(), weight: 0, reps: 0, type: 'N', completed: false }],
+                    restTime: ex.defaultRestTime || ex.restTime || 90,
+                  }
+                ]
+              }
+            }));
           }}
         />
       ) : null}
@@ -4118,6 +4128,8 @@ const hStyles = StyleSheet.create({
 });
 
 // ── SUB-COMPONENTS (Isolated to satisfy Hooks constraints) ────────────────
+const ROUTINE_CATEGORIES = ['All', 'Push', 'Pull', 'Legs', 'Core'] as const;
+
 const RoutineBuilder = ({
   routineName,
   setRoutineName,
@@ -4128,10 +4140,13 @@ const RoutineBuilder = ({
 }: any) => {
   const [selectedExercises, setSelectedExercises] = useState<string[]>(initialSelected);
   const [searchQ, setSearchQ] = useState('');
+  const [selectedCat, setSelectedCat] = useState<(typeof ROUTINE_CATEGORIES)[number]>('All');
+  const initialKey = (initialSelected || []).join('|');
 
   useEffect(() => {
     setSelectedExercises(initialSelected);
-  }, [isEditing, initialSelected]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditing, initialKey]);
 
   const toggleEx = (name: string) => {
     setSelectedExercises(prev =>
@@ -4139,15 +4154,27 @@ const RoutineBuilder = ({
     );
   };
 
+  const q = searchQ.trim().toLowerCase();
   const grouped: Record<string, typeof EXERCISES> = {};
-  EXERCISES.filter(e => e.name.toLowerCase().includes(searchQ.toLowerCase())).forEach(e => {
+  EXERCISES.filter((e) => {
+    const matchesCat =
+      selectedCat === 'All' || (e.category || '').toLowerCase() === selectedCat.toLowerCase();
+    const matchesSearch =
+      !q ||
+      e.name.toLowerCase().includes(q) ||
+      (e.muscle || '').toLowerCase().includes(q) ||
+      (e.category || '').toLowerCase().includes(q);
+    return matchesCat && matchesSearch;
+  }).forEach((e) => {
     const cat = e.category || 'Other';
     if (!grouped[cat]) grouped[cat] = [];
     grouped[cat].push(e);
   });
 
+  const canSave = routineName.trim().length > 0 && selectedExercises.length > 0;
+
   return (
-    <View style={{ flex: 1, backgroundColor: '#F2F2F7' }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#F2F2F7' }} edges={['bottom']}>
       <View style={[styles.header, { paddingHorizontal: 16 }]}>
         <TouchableOpacity onPress={onCancel} style={{ paddingRight: 16 }}>
           <AppleText style={{ color: Colors.primary, fontSize: 16 }}>Cancel</AppleText>
@@ -4157,50 +4184,128 @@ const RoutineBuilder = ({
         </AppleText>
         <TouchableOpacity
           onPress={() => onSave(selectedExercises)}
-          disabled={!routineName.trim() || selectedExercises.length === 0}
-          style={[styles.saveBtn, (!routineName.trim() || selectedExercises.length === 0) && { opacity: 0.4 }]}
+          disabled={!canSave}
+          style={[styles.saveBtn, !canSave && { opacity: 0.4 }]}
         >
           <AppleText style={styles.saveBtnTxt}>Save</AppleText>
         </TouchableOpacity>
       </View>
-      <TextInput
-        style={{ margin: 16, marginBottom: 8, padding: 14, backgroundColor: '#FFF', borderRadius: 14, fontSize: 17, fontWeight: '600' }}
-        placeholder="Routine Name (e.g. Push Day)"
-        value={routineName}
-        onChangeText={setRoutineName}
-        autoFocus
-      />
-      <View style={{ paddingHorizontal: 16, marginBottom: 12 }}>
+
+      <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, gap: 8 }}>
         <TextInput
-          style={{ padding: 12, backgroundColor: '#E3E3E8', borderRadius: 10, fontSize: 16 }}
-          placeholder="Search exercises..."
+          style={{ padding: 14, backgroundColor: '#FFF', borderRadius: 14, fontSize: 16, fontWeight: '600', color: Colors.textPrimary }}
+          placeholder="Routine Name (e.g. Push Day)"
+          placeholderTextColor="#8E8E93"
+          value={routineName}
+          onChangeText={setRoutineName}
+          returnKeyType="done"
+        />
+        <TextInput
+          style={{ paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#E5E5EA', borderRadius: 10, fontSize: 15, color: Colors.textPrimary }}
+          placeholder="Search exercises or muscles..."
+          placeholderTextColor="#636366"
           value={searchQ}
           onChangeText={setSearchQ}
+          autoCorrect={false}
         />
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ gap: 8, paddingVertical: 2 }}
+        >
+          {ROUTINE_CATEGORIES.map((cat) => {
+            const active = selectedCat === cat;
+            return (
+              <TouchableOpacity
+                key={cat}
+                onPress={() => setSelectedCat(cat)}
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 6,
+                  borderRadius: 16,
+                  backgroundColor: active ? Colors.primary : '#E5E5EA',
+                }}
+                activeOpacity={0.75}
+              >
+                <AppleText style={{ fontSize: 13, fontWeight: '600', color: active ? '#FFF' : Colors.textSecondary }}>
+                  {cat}
+                </AppleText>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {selectedExercises.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ gap: 6, paddingTop: 2 }}
+          >
+            {selectedExercises.map((name) => (
+              <TouchableOpacity
+                key={name}
+                onPress={() => toggleEx(name)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  backgroundColor: '#EFF6FF',
+                  borderWidth: 1,
+                  borderColor: '#BFDBFE',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 14,
+                }}
+                activeOpacity={0.75}
+              >
+                <AppleText style={{ fontSize: 12, fontWeight: '600', color: Colors.primary }}>{name}</AppleText>
+                <AppleText style={{ fontSize: 12, fontWeight: '800', color: Colors.primary }}>×</AppleText>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        ) : (
+          <AppleText style={{ fontSize: 12, color: '#8E8E93', paddingHorizontal: 2 }}>
+            {routineName.trim()
+              ? 'Tap exercises below to add them to this routine.'
+              : 'Enter a routine name and tap exercises below to add.'}
+          </AppleText>
+        )}
       </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 40 }}>
+
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 40 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         {Object.entries(grouped).map(([cat, exs]) => (
-          <View key={cat} style={{ marginBottom: 20 }}>
-            <AppleText style={{ marginHorizontal: 20, marginBottom: 8, fontSize: 13, fontWeight: '600', color: '#8E8E93', textTransform: 'uppercase' }}>{cat}</AppleText>
+          <View key={cat} style={{ marginBottom: 18 }}>
+            <AppleText style={{ marginHorizontal: 20, marginBottom: 6, fontSize: 12, fontWeight: '700', color: '#8E8E93', textTransform: 'uppercase' }}>{cat}</AppleText>
             {exs.map(e => {
               const selected = selectedExercises.includes(e.name);
               return (
                 <TouchableOpacity
                   key={e.name}
-                  style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#FFF', marginBottom: 1, gap: 14 }}
+                  style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 13, backgroundColor: '#FFF', marginBottom: 1, gap: 14 }}
                   onPress={() => toggleEx(e.name)}
                   activeOpacity={0.7}
                 >
                   <View style={[{ width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, justifyContent: 'center', alignItems: 'center' }, selected ? { backgroundColor: Colors.primary, borderColor: Colors.primary } : { borderColor: '#C7C7CC' }]}>
                     {selected && <AppleText style={{ color: '#FFF', fontSize: 14, fontWeight: '800' }}>✓</AppleText>}
                   </View>
-                  <AppleText style={{ flex: 1, fontSize: 15, color: selected ? Colors.primary : Colors.textPrimary, fontWeight: selected ? '600' : '400' }}>{e.name}</AppleText>
+                  <View style={{ flex: 1 }}>
+                    <AppleText style={{ fontSize: 15, color: selected ? Colors.primary : Colors.textPrimary, fontWeight: selected ? '600' : '400' }}>{e.name}</AppleText>
+                    <AppleText style={{ fontSize: 11.5, color: '#8E8E93', marginTop: 1 }}>{e.muscle}</AppleText>
+                  </View>
                 </TouchableOpacity>
               );
             })}
           </View>
         ))}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 };
