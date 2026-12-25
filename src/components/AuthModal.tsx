@@ -7,8 +7,9 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppleText from './ui/AppleText';
 import AppleButton from './ui/AppleButton';
 import { Colors } from '../theme';
@@ -28,6 +29,8 @@ export const AuthModal: React.FC<Props> = ({ visible, onClose, onAuthSuccess }) 
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
 
   const handleSubmit = async () => {
     const cleanEmail = email.trim();
@@ -73,8 +76,18 @@ export const AuthModal: React.FC<Props> = ({ visible, onClose, onAuthSuccess }) 
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={st.safe}>
+    <Modal visible={visible} transparent statusBarTranslucent animationType="slide" onRequestClose={onClose}>
+      <View
+        style={[
+          st.safe,
+          {
+            width,
+            height: '100%',
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+          },
+        ]}
+      >
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={st.flex}>
           <View style={st.header}>
             <AppleText style={st.title}>
@@ -141,7 +154,7 @@ export const AuthModal: React.FC<Props> = ({ visible, onClose, onAuthSuccess }) 
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 };

@@ -8,8 +8,9 @@ import {
   FlatList,
   Platform,
   KeyboardAvoidingView,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import AppleText from './ui/AppleText';
 import { Colors, Shadows } from '../theme';
@@ -33,6 +34,8 @@ export const ExerciseSearchModal: React.FC<Props> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
 
   const filteredExercises = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -111,11 +114,22 @@ export const ExerciseSearchModal: React.FC<Props> = ({
   return (
     <Modal
       visible={visible}
+      transparent
       animationType="slide"
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <View
+        style={[
+          styles.container,
+          {
+            width,
+            height: '100%',
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+          },
+        ]}
+      >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.flex}
@@ -197,7 +211,7 @@ export const ExerciseSearchModal: React.FC<Props> = ({
             }
           />
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 };
